@@ -30,6 +30,7 @@ import neatlogic.framework.util.RegexUtils;
 import neatlogic.module.rdm.dao.mapper.AppMapper;
 import neatlogic.module.rdm.dao.mapper.AttrMapper;
 import neatlogic.module.rdm.dao.mapper.ProjectSchemaMapper;
+import neatlogic.module.rdm.exception.RdmTemplateConfigException;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -76,14 +77,29 @@ public class SaveAttrApi extends PrivateApiComponentBase {
     public Object myDoService(JSONObject paramObj) {
         AppAttrVo appAttrVo = JSON.toJavaObject(paramObj, AppAttrVo.class);
         appAttrVo.setIsPrivate(0);
+        if (appMapper.lockAppById(appAttrVo.getAppId()) == null) {
+            throw new RdmTemplateConfigException("appId", "invalid");
+        }
+        Long id = paramObj.getLong("id");
+        if (id != null) {
+            // 自定义属性只能在所属应用内修改，唯一标识用于关联模板。
+            AppAttrVo oldAttr = attrMapper.getAttrById(id);
+            if (oldAttr == null || !appAttrVo.getAppId().equals(oldAttr.getAppId()) || !Integer.valueOf(0).equals(oldAttr.getIsPrivate())) {
+                throw new AppAttrNotFoundException(id);
+            }
+            if (!appAttrVo.getName().equals(oldAttr.getName())) {
+                throw new RdmTemplateConfigException(oldAttr.getName(), "locked");
+            }
+        }
         if (attrMapper.checkAttrNameIsExists(appAttrVo) > 0) {
             throw new AppAttrNameIsExistsException(appAttrVo.getName());
         }
         validateStatKey(appAttrVo);
-        Long id = paramObj.getLong("id");
         if (id == null) {
             Integer maxSort = attrMapper.getMaxAppAttrSortByAppId(appAttrVo.getAppId());
-            maxSort = maxSort == null ? 0 : maxSort;
+            if (maxSort == null) {
+                maxSort = 0;
+            }
             appAttrVo.setSort(maxSort + 1);
             attrMapper.insertAppAttr(appAttrVo);
             EscapeTransactionJob.State s = new EscapeTransactionJob(() -> projectSchemaMapper.insertAppTableAttr(appAttrVo.getTableName(), appAttrVo)).execute();
@@ -91,10 +107,6 @@ public class SaveAttrApi extends PrivateApiComponentBase {
                 throw new InsertAttrToSchemaException(appAttrVo.getName());
             }
         } else {
-            AppAttrVo oldAppAttrVo = attrMapper.getAttrById(id);
-            if (oldAppAttrVo == null) {
-                throw new AppAttrNotFoundException(id);
-            }
             attrMapper.updateAppAttr(appAttrVo);
         }
         return appAttrVo.getId();

@@ -18,6 +18,9 @@ import org.apache.ibatis.annotations.Param;
 import java.util.List;
 
 public interface AppMapper {
+    /** 锁定应用行，串行化同一应用内的状态、属性标识和流转关系校验与写入。 */
+    Long lockAppById(Long appId);
+
     AppVo getAppByProjectIdAndType(@Param("projectId") Long projectId, @Param("type") String type);
 
     AppStatusRelVo getAppStatusRel(AppStatusRelVo appStatusRelVo);

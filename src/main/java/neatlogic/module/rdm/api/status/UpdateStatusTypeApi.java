@@ -57,8 +57,10 @@ public class UpdateStatusTypeApi extends PrivateApiComponentBase {
         String type = paramObj.getString("type");
         Boolean flag = paramObj.getBoolean("flag");
         AppStatusVo appStatusVo = appMapper.getStatusById(id);
-        if (appStatusVo != null) {
+        if (appStatusVo != null && appMapper.lockAppById(appStatusVo.getAppId()) != null) {
+            // 每次只写当前开关，避免并发切换时将先前读出的另一个标记写回。
             if (type.equalsIgnoreCase("start")) {
+                appStatusVo.setIsEnd(null);
                 if (flag) {
                     appStatusVo.setIsStart(1);
                     appMapper.resetAppStatusIsStart(appStatusVo.getAppId());
@@ -66,6 +68,7 @@ public class UpdateStatusTypeApi extends PrivateApiComponentBase {
                     appStatusVo.setIsStart(0);
                 }
             } else {
+                appStatusVo.setIsStart(null);
                 if (flag) {
                     appStatusVo.setIsEnd(1);
                 } else {

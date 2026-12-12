@@ -20,6 +20,12 @@ import java.util.List;
 public interface ProjectTemplateMapper {
     ProjectTemplateVo getProjectTemplateById(Long templateId);
 
+    /** 与保存、删除共用模板行锁，读取最新配置。 */
+    ProjectTemplateVo getProjectTemplateForUpdate(Long templateId);
+
+    /** 包括已关闭项目，避免删除仍有来源引用的模板。 */
+    boolean hasProjectByTemplateId(Long templateId);
+
     void insertProjectTemplate(ProjectTemplateVo projectTemplateVo);
 
     void insertProjectTemplateAppType(ProjectTemplateAppTypeVo projectTemplateAppTypeVo);

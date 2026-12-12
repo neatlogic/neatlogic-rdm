@@ -266,6 +266,21 @@
   "page": {
     "ismine": "Is it mine"
   },
+  "rdmtemplate": {
+    "duplicate": "Duplicate identifier or transition \"{0}\" in the same application.",
+    "inactive": "Project template \"{0}\" is inactive. Select another template.",
+    "inuse": "Project template \"{0}\" is in use and cannot be deleted. You can deactivate it instead.",
+    "invalid": "Invalid application configuration \"{0}\". Check identifiers, statuses and attributes.",
+    "locked": "The unique identifier of \"{0}\" cannot be changed after saving.",
+    "notifyconfig": "Invalid notification settings: {0}. Correct them and try again.",
+    "notifymapping": "Invalid notification mapping \"{0}\" (application / parameter / attribute). Select an active custom attribute or remove the mapping.",
+    "notifymetadata": "Get project template notification metadata",
+    "reference": "A status or enabled attribute referenced by \"{0}\" is missing. Check the transition settings.",
+    "relstrategy": "Invalid relation settings for application \"{0}\". Check the target application, relation type, action and duplicate entries.",
+    "relstrategylocked": "Enable and save the Test Case application before changing relation settings for \"{0}\".",
+    "scope": "The scope of \"{0}\" conflicts with existing transitions. Remove the conflicting transitions first.",
+    "start": "Only one start status is allowed in application \"{0}\"."
+  },
   "term": {
     "rdm": {
       "closed": "Closed",
@@ -344,7 +359,9 @@
       "name": "RDM",
       "notclosed": "Not closed",
       "notopened": "Not opened",
-      "opened": "Opened"
+      "opened": "Opened",
+      "projectnotification": "Project notifications",
+      "projecttemplate": "Project template"
     }
   }
 }

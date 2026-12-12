@@ -22,12 +22,14 @@ import neatlogic.framework.restful.constvalue.OperationTypeEnum;
 import neatlogic.framework.restful.core.privateapi.PrivateApiComponentBase;
 import neatlogic.module.rdm.dao.mapper.AppMapper;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import javax.annotation.Resource;
 
 @Service
 @AuthAction(action = RDM_BASE.class)
 @OperationType(type = OperationTypeEnum.DELETE)
+@Transactional
 public class DeleteStatusApi extends PrivateApiComponentBase {
 
     @Resource
@@ -50,7 +52,8 @@ public class DeleteStatusApi extends PrivateApiComponentBase {
     public Object myDoService(JSONObject paramObj) {
         Long id = paramObj.getLong("id");
         AppStatusVo appStatusVo = appMapper.getStatusById(id);
-        if (appStatusVo != null) {
+        // 和新增流转共用应用锁，避免删除状态后出现悬空关系。
+        if (appStatusVo != null && appMapper.lockAppById(appStatusVo.getAppId()) != null) {
             appMapper.deleteAppStatusById(id);
         }
         return null;

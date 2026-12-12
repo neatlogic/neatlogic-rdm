@@ -33,6 +33,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import javax.annotation.Resource;
+import java.util.Set;
+import java.util.TreeSet;
 
 @Service
 @AuthAction(action = RDM_BASE.class)
@@ -59,34 +61,56 @@ public class SaveAppConfigApi extends PrivateApiComponentBase {
     @Override
     public Object myDoService(JSONObject paramObj) {
         AppVo appVo = JSON.toJavaObject(paramObj, AppVo.class);
-        validateRelStrategy(appVo);
+        // 关联页签可能持有旧快照，通知配置只能由通知接口校验并写入。
+        appMapper.lockAppById(appVo.getId());
+        AppVo oldApp = appMapper.getAppById(appVo.getId());
+        appVo.getConfig().remove("notifyPolicyConfig");
+        if (oldApp != null && oldApp.getConfig().containsKey("notifyPolicyConfig")) {
+            appVo.getConfig().put("notifyPolicyConfig", oldApp.getConfig().get("notifyPolicyConfig"));
+        }
+        validateRelStrategy(appVo, oldApp);
         appMapper.saveAppConfig(appVo);
         return null;
     }
 
-    private void validateRelStrategy(AppVo appVo) {
-        if (appVo == null || appVo.getId() == null || appVo.getConfig() == null) {
-            return;
-        }
-        AppVo oldApp = appMapper.getAppById(appVo.getId());
+    /** 保存其他设置时保留尚未启用的目标策略，只校验本次有变化的关联。 */
+    private void validateRelStrategy(AppVo appVo, AppVo oldApp) {
         if (oldApp == null) {
             return;
         }
-        JSONArray relStrategyList = appVo.getConfig().getJSONArray("relStrategyList");
-        if (relStrategyList == null) {
+        JSONArray previous = oldApp.getConfig().getJSONArray("relStrategyList");
+        Object value = appVo.getConfig().get("relStrategyList");
+        if (value == null) {
+            if (previous != null) {
+                appVo.getConfig().put("relStrategyList", previous);
+            }
             return;
         }
+        if (!(value instanceof JSONArray)) {
+            throw new ParamIrregularException("relStrategyList");
+        }
+        JSONArray relStrategyList = (JSONArray) value;
+        if (relStrategyList.equals(previous)) {
+            return;
+        }
+        Set<String> keys = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        Set<String> changedTargets = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
         for (int i = 0; i < relStrategyList.size(); i++) {
-            JSONObject strategy = relStrategyList.getJSONObject(i);
-            if (strategy == null) {
+            if (!(relStrategyList.get(i) instanceof JSONObject)) {
                 throw new ParamIrregularException("relStrategyList");
             }
-            String toAppType = strategy.getString("toAppType");
+            JSONObject strategy = relStrategyList.getJSONObject(i);
+            String type = targetType(oldApp.getProjectId(), strategy);
             String relType = strategy.getString("relType");
-            String action = strategy.getString("action");
-            if (appMapper.getAppByProjectIdAndType(oldApp.getProjectId(), toAppType) == null) {
-                throw new ParamIrregularException("toAppType");
+            // 新旧两种引用可能指向同一应用，先按实际类型去重，再跳过未变项。
+            if (!keys.add(type + ":" + relType)) {
+                throw new ParamIrregularException("relStrategyList");
             }
+            if (previous != null && previous.contains(strategy)) {
+                continue;
+            }
+            changedTargets.add(type);
+            String action = strategy.getString("action");
             if (IssueRelType.getValue(relType) == null) {
                 throw new ParamIrregularException("relType");
             }
@@ -94,6 +118,44 @@ public class SaveAppConfigApi extends PrivateApiComponentBase {
                 throw new ParamIrregularException("action");
             }
         }
+        // 旧版项目界面把切回原件表示为移除策略，也要检查目标是否处于启用状态。
+        if (previous != null) {
+            for (int i = 0; i < previous.size(); i++) {
+                JSONObject old = previous.getJSONObject(i);
+                if (old != null && !relStrategyList.contains(old)) {
+                    changedTargets.add(targetType(oldApp.getProjectId(), old));
+                }
+            }
+        }
+        for (String type : changedTargets) {
+            AppVo target = appMapper.getAppByProjectIdAndType(oldApp.getProjectId(), type);
+            if (target == null || !Integer.valueOf(1).equals(target.getIsActive())) {
+                throw new ParamIrregularException("toAppType");
+            }
+        }
+    }
+
+    /** 历史应用 ID 只能在来源项目内解析，混用两种定位字段时必须指向同一应用。 */
+    private String targetType(Long projectId, JSONObject strategy) {
+        String type = strategy.getString("toAppType");
+        if (strategy.get("toAppId") != null) {
+            Long targetId;
+            try {
+                targetId = Long.valueOf(strategy.getString("toAppId"));
+            } catch (NumberFormatException ex) {
+                throw new ParamIrregularException("toAppId");
+            }
+            AppVo target = appMapper.getAppById(targetId);
+            if (target == null || !projectId.equals(target.getProjectId())
+                    || (type != null && !type.equalsIgnoreCase(target.getType()))) {
+                throw new ParamIrregularException("toAppId");
+            }
+            type = target.getType();
+        }
+        if (type == null) {
+            throw new ParamIrregularException("toAppType");
+        }
+        return type;
     }
 
     @Override

@@ -3,6 +3,10 @@
 
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd" >
 <mapper namespace="neatlogic.module.rdm.dao.mapper.AppMapper">
+    <select id="lockAppById" parameterType="java.lang.Long" resultType="java.lang.Long">
+        select id from rdm_app where id = #{value} for update
+    </select>
+
     <select id="getStatusLabelListByAppType" parameterType="java.lang.String" resultType="java.lang.String">
         select distinct ras.label
         from rdm_app_status ras
@@ -81,6 +85,7 @@
                app_id   as appId,
                name,
                label,
+               description,
                sort,
                color,
                scope,
@@ -279,8 +284,8 @@
     </select>
 
     <insert id="insertAppStatusRel" parameterType="neatlogic.framework.rdm.dto.AppStatusRelVo">
-        insert ignore into rdm_app_status_rel (id, app_id, from_status_id, to_status_id)
-        values (#{id}, #{appId}, #{fromStatusId}, #{toStatusId})
+        insert into rdm_app_status_rel (id, app_id, from_status_id, to_status_id, config)
+        values (#{id}, #{appId}, #{fromStatusId}, #{toStatusId}, #{configStr})
     </insert>
 
 
@@ -292,6 +297,9 @@
          label,
          sort,
          color,
+         description,
+         is_start,
+         is_end,
          scope)
         values (#{id},
                 #{appId},
@@ -299,6 +307,9 @@
                 #{label},
                 #{sort},
                 #{color},
+                #{description},
+                #{isStart},
+                #{isEnd},
                 #{scope})
     </insert>
 
@@ -323,16 +334,15 @@
 
     <update id="updateAppStatus" parameterType="neatlogic.framework.rdm.dto.AppStatusVo">
         update rdm_app_status
-        set `name`        = #{name},
-            `label`       = #{label},
+        set `label`       = #{label},
             `color`       = #{color},
             `scope`       = #{scope},
             `description` = #{description}
-        where `id` = #{id}
+        where `id` = #{id} and app_id = #{appId}
     </update>
 
 
-    <update id="updateAppStatusRelConfig" parameterType="neatlogic.framework.rdm.dto.AppStatusVo">
+    <update id="updateAppStatusRelConfig" parameterType="neatlogic.framework.rdm.dto.AppStatusRelVo">
         update rdm_app_status_rel
         set config = #{configStr}
         where id = #{id}
@@ -363,7 +373,7 @@
     </update>
 
     <insert id="insertApp" parameterType="neatlogic.framework.rdm.dto.AppVo">
-        insert rdm_app (id, app_type, project_id, sort, is_active, config)
+        insert into rdm_app (id, app_type, project_id, sort, is_active, config)
         values (#{id}, #{type}, #{projectId}, #{sort}, #{isActive}, #{configStr})
     </insert>
 

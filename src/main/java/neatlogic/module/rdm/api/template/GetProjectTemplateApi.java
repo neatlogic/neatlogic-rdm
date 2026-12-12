@@ -14,13 +14,16 @@ package neatlogic.module.rdm.api.template;
 
 import com.alibaba.fastjson.JSONObject;
 import neatlogic.framework.auth.core.AuthAction;
+import neatlogic.framework.auth.core.AuthActionChecker;
 import neatlogic.framework.common.constvalue.ApiParamType;
+import neatlogic.framework.rdm.auth.label.PROJECT_TEMPLATE_MANAGE;
 import neatlogic.framework.rdm.auth.label.RDM_BASE;
-import neatlogic.framework.rdm.dto.ProjectVo;
+import neatlogic.framework.rdm.dto.ProjectTemplateAppTypeVo;
+import neatlogic.framework.rdm.dto.ProjectTemplateVo;
 import neatlogic.framework.restful.annotation.*;
 import neatlogic.framework.restful.constvalue.OperationTypeEnum;
 import neatlogic.framework.restful.core.privateapi.PrivateApiComponentBase;
-import neatlogic.module.rdm.dao.mapper.ProjectTemplateMapper;
+import neatlogic.module.rdm.service.ProjectTemplateService;
 import org.springframework.stereotype.Service;
 
 import javax.annotation.Resource;
@@ -31,7 +34,7 @@ import javax.annotation.Resource;
 public class GetProjectTemplateApi extends PrivateApiComponentBase {
 
     @Resource
-    private ProjectTemplateMapper projectTemplateMapper;
+    private ProjectTemplateService projectTemplateService;
 
     @Override
     public String getName() {
@@ -44,11 +47,19 @@ public class GetProjectTemplateApi extends PrivateApiComponentBase {
     }
 
     @Input({@Param(name = "id", type = ApiParamType.LONG, isRequired = true, desc = "common.templateid")})
-    @Output({@Param(explode = ProjectVo.class)})
+    @Output({@Param(explode = ProjectTemplateVo.class)})
     @Description(desc = "nmrat.getprojecttemplateapi.getname")
     @Override
     public Object myDoService(JSONObject paramObj) {
-        return projectTemplateMapper.getProjectTemplateById(paramObj.getLong("id"));
+        ProjectTemplateVo template = projectTemplateService.getTemplate(paramObj.getLong("id"));
+        // 保留普通用户查询模板基础信息的能力，通知参数和策略仅对模板管理员展示。
+        if (template != null && !AuthActionChecker.check(PROJECT_TEMPLATE_MANAGE.class)) {
+            template.getConfig().remove("notifyPolicyConfig");
+            for (ProjectTemplateAppTypeVo app : template.getAppTypeList()) {
+                app.getConfig().remove("notifyPolicyConfig");
+            }
+        }
+        return template;
     }
 
     @Override

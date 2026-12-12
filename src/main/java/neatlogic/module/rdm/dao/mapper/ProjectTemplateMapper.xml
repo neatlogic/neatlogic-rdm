@@ -7,6 +7,7 @@
         <id property="id" column="id"/>
         <result property="name" column="name"/>
         <result property="isActive" column="isActive"/>
+        <result property="configStr" column="templateConfigStr"/>
         <collection property="appTypeList" ofType="neatlogic.framework.rdm.dto.ProjectTemplateAppTypeVo">
             <id property="appType" column="appType"/>
             <result property="sort" column="sort"/>
@@ -14,17 +15,31 @@
         </collection>
     </resultMap>
 
-    <select id="getProjectTemplateById" parameterType="java.lang.Long" resultMap="projectTemplateResultMap">
+    <sql id="templateDetail">
         SELECT a.id,
                a.name,
                a.is_active AS isActive,
+               a.config    AS templateConfigStr,
                b.app_type  AS appType,
                b.sort,
                b.config    AS configStr
         FROM rdm_project_template a
-                 JOIN rdm_project_template_apptype b ON a.id = b.template_id
+                 LEFT JOIN rdm_project_template_apptype b ON a.id = b.template_id
         WHERE a.id = #{value}
         order by sort
+    </sql>
+
+    <select id="getProjectTemplateById" parameterType="java.lang.Long" resultMap="projectTemplateResultMap">
+        <include refid="templateDetail"/>
+    </select>
+
+    <select id="getProjectTemplateForUpdate" resultMap="projectTemplateResultMap" useCache="false" flushCache="true">
+        <include refid="templateDetail"/>
+        FOR UPDATE
+    </select>
+
+    <select id="hasProjectByTemplateId" resultType="boolean">
+        SELECT EXISTS (SELECT 1 FROM rdm_project WHERE template_id = #{value})
     </select>
 
     <select id="searchProjectTemplate" parameterType="neatlogic.framework.rdm.dto.ProjectTemplateVo"
@@ -46,7 +61,7 @@
     </select>
 
     <insert id="insertProjectTemplateAppType" parameterType="neatlogic.framework.rdm.dto.ProjectTemplateAppTypeVo">
-        insert rdm_project_template_apptype
+        insert into rdm_project_template_apptype
         (template_id,
          app_type,
          sort,
@@ -59,14 +74,15 @@
 
     <insert id="insertProjectTemplate" parameterType="neatlogic.framework.rdm.dto.ProjectTemplateVo">
         insert into rdm_project_template
-            (id, name, is_active)
-        values (#{id}, #{name}, #{isActive})
+            (id, name, is_active, config)
+        values (#{id}, #{name}, #{isActive}, #{configStr})
     </insert>
 
     <update id="updateProjectTemplate" parameterType="neatlogic.framework.rdm.dto.ProjectTemplateVo">
         update rdm_project_template
         set name      = #{name},
-            is_active = #{isActive}
+            is_active = #{isActive},
+            config = #{configStr}
         where id = #{id}
     </update>
 
@@ -77,9 +93,6 @@
     </delete>
 
     <delete id="deleteProjectTemplate" parameterType="java.lang.Long">
-        delete a,b
-        from rdm_project_template a
-                 left join rdm_project_template_apptype b on a.id = b.template_id
-        where a.id = #{value}
+        delete from rdm_project_template where id = #{value}
     </delete>
 </mapper>

@@ -12,11 +12,9 @@
 
 package neatlogic.module.rdm.api.status;
 
-import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONObject;
 import neatlogic.framework.auth.core.AuthAction;
 import neatlogic.framework.common.constvalue.ApiParamType;
-import neatlogic.framework.exception.type.ParamIrregularException;
 import neatlogic.framework.rdm.auth.label.RDM_BASE;
 import neatlogic.framework.rdm.dto.AppStatusRelVo;
 import neatlogic.framework.rdm.dto.AppStatusVo;
@@ -24,13 +22,17 @@ import neatlogic.framework.restful.annotation.*;
 import neatlogic.framework.restful.constvalue.OperationTypeEnum;
 import neatlogic.framework.restful.core.privateapi.PrivateApiComponentBase;
 import neatlogic.module.rdm.dao.mapper.AppMapper;
+import neatlogic.module.rdm.exception.RdmTemplateConfigException;
+import neatlogic.module.rdm.service.StatusScopeUtils;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import javax.annotation.Resource;
 
 @Service
 @AuthAction(action = RDM_BASE.class)
 @OperationType(type = OperationTypeEnum.UPDATE)
+@Transactional
 public class ToggleStatusRelApi extends PrivateApiComponentBase {
 
     @Resource
@@ -49,40 +51,51 @@ public class ToggleStatusRelApi extends PrivateApiComponentBase {
     @Input({@Param(name = "fromStatusId", type = ApiParamType.LONG, isRequired = true, desc = "来源状态id"),
             @Param(name = "toStatusId", type = ApiParamType.LONG, isRequired = true, desc = "目标状态id"),
             @Param(name = "appId", type = ApiParamType.LONG, isRequired = true, desc = "应用id"),
-            @Param(name = "action", type = ApiParamType.ENUM, rule = "add,delete", desc = "动作")})
+            @Param(name = "action", type = ApiParamType.ENUM, isRequired = true, rule = "add,delete", desc = "动作")})
     @Output({@Param(type = ApiParamType.LONG, desc = "关系id")})
     @Description(desc = "添加或删除应用状态流转关系")
     @Override
     public Object myDoService(JSONObject paramObj) {
         String action = paramObj.getString("action");
-        AppStatusRelVo appStatusRelVo = JSON.toJavaObject(paramObj, AppStatusRelVo.class);
+        // 勾选关系只接收应用和两端状态，配置及关系主键不能从请求附加字段带入。
+        AppStatusRelVo appStatusRelVo = new AppStatusRelVo();
+        appStatusRelVo.setAppId(paramObj.getLong("appId"));
+        appStatusRelVo.setFromStatusId(paramObj.getLong("fromStatusId"));
+        appStatusRelVo.setToStatusId(paramObj.getLong("toStatusId"));
+        if (appMapper.lockAppById(appStatusRelVo.getAppId()) == null) {
+            throw new RdmTemplateConfigException("appId", "invalid");
+        }
+        AppStatusRelVo oldVo = appMapper.getAppStatusRel(appStatusRelVo);
         if (action.equals("add")) {
             validateScope(appStatusRelVo);
-            appMapper.insertAppStatusRel(appStatusRelVo);
-            return appStatusRelVo.getId();
-        } else if (action.equals("delete")) {
-            AppStatusRelVo oldVo = appMapper.getAppStatusRel(appStatusRelVo);
             if (oldVo != null) {
-                appMapper.deleteAppStatusRel(appStatusRelVo);
                 return oldVo.getId();
             }
+            appMapper.insertAppStatusRel(appStatusRelVo);
+            return appStatusRelVo.getId();
+        } else if (action.equals("delete") && oldVo != null) {
+            appMapper.deleteAppStatusRel(appStatusRelVo);
+            return oldVo.getId();
         }
         return null;
     }
 
+    /** 两端必须属于当前应用，无状态只能作为来源且不限制目标范围。 */
     private void validateScope(AppStatusRelVo appStatusRelVo) {
-        if (appStatusRelVo.getFromStatusId() == null || appStatusRelVo.getFromStatusId().equals(0L)) {
+        AppStatusVo toStatus = appMapper.getStatusById(appStatusRelVo.getToStatusId());
+        if (toStatus == null || !appStatusRelVo.getAppId().equals(toStatus.getAppId())
+                || appStatusRelVo.getFromStatusId().equals(appStatusRelVo.getToStatusId())) {
+            throw new RdmTemplateConfigException("toStatusId", "invalid");
+        }
+        if (appStatusRelVo.getFromStatusId().equals(0L)) {
             return;
         }
         AppStatusVo fromStatus = appMapper.getStatusById(appStatusRelVo.getFromStatusId());
-        AppStatusVo toStatus = appMapper.getStatusById(appStatusRelVo.getToStatusId());
-        if (fromStatus == null || toStatus == null) {
-            return;
+        if (fromStatus == null || !appStatusRelVo.getAppId().equals(fromStatus.getAppId())) {
+            throw new RdmTemplateConfigException("fromStatusId", "invalid");
         }
-        String fromScope = fromStatus.getScope();
-        String toScope = toStatus.getScope();
-        if (!"all".equals(fromScope) && !"all".equals(toScope) && !fromScope.equals(toScope)) {
-            throw new ParamIrregularException("toStatusId");
+        if (!StatusScopeUtils.isCompatible(fromStatus.getScope(), toStatus.getScope())) {
+            throw new RdmTemplateConfigException(toStatus.getName(), "scope");
         }
     }
 

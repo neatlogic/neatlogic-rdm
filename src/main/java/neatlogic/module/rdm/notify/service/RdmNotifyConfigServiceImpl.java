@@ -14,10 +14,11 @@ import neatlogic.framework.notify.dto.NotifyTriggerVo;
 import neatlogic.framework.notify.dto.ParamMappingVo;
 import neatlogic.framework.notify.exception.NotifyPolicyNotFoundException;
 import neatlogic.framework.rdm.auth.label.PROJECT_MANAGE;
-import neatlogic.framework.rdm.dto.AppVo;
 import neatlogic.framework.rdm.dto.AppAttrVo;
+import neatlogic.framework.rdm.dto.AppVo;
 import neatlogic.framework.rdm.dto.ProjectVo;
 import neatlogic.framework.rdm.enums.AppType;
+import neatlogic.framework.rdm.enums.core.AppTypeManager;
 import neatlogic.framework.rdm.exception.ProjectNotAuthException;
 import neatlogic.framework.rdm.exception.ProjectObjectNotFoundException;
 import neatlogic.framework.rdm.exception.RdmNotifyPolicyConfigInvalidException;
@@ -26,10 +27,10 @@ import neatlogic.module.rdm.auth.ProjectAuthManager;
 import neatlogic.module.rdm.dao.mapper.AppMapper;
 import neatlogic.module.rdm.dao.mapper.AttrMapper;
 import neatlogic.module.rdm.dao.mapper.ProjectMapper;
-import neatlogic.module.rdm.notify.core.RdmNotifyPolicyHandlerFactory;
 import neatlogic.module.rdm.dependency.NotifyPolicy2RdmTargetDependencyHandler;
+import neatlogic.module.rdm.exception.RdmTemplateConfigException;
+import neatlogic.module.rdm.notify.core.RdmNotifyPolicyHandlerFactory;
 import org.apache.commons.collections4.CollectionUtils;
-import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -45,7 +46,7 @@ import java.util.Set;
 @Service
 public class RdmNotifyConfigServiceImpl implements RdmNotifyConfigService {
 
-    private static final String NOTIFY_POLICY_CONFIG = "notifyPolicyConfig";
+    private static final String NOTIFY_POLICY_CONFIG = TemplateNotifyMapping.KEY;
 
     @Resource
     private ProjectMapper projectMapper;
@@ -66,10 +67,27 @@ public class RdmNotifyConfigServiceImpl implements RdmNotifyConfigService {
         InvokeNotifyPolicyConfigVo configVo = readConfig(target);
         INotifyServiceCrossoverService notifyService = CrossoverServiceFactory.getApi(INotifyServiceCrossoverService.class);
         configVo = notifyService.regulateNotifyPolicyConfig(configVo);
+        return describe(configVo, target.getHandler());
+    }
+
+    @Override
+    public JSONObject getTemplateMetadata(String targetType, String appType) {
+        String bizType = "project";
+        if ("app".equals(targetType)) {
+            if (!AppTypeManager.isContain(appType)) {
+                throw new RdmTemplateConfigException("appType", "notifyconfig");
+            }
+            bizType = appType;
+        }
+        return describe(new InvokeNotifyPolicyConfigVo(), requireHandler(bizType));
+    }
+
+    /** 由业务分类决定默认策略，不把当前默认策略 ID 固化到模板。 */
+    private JSONObject describe(InvokeNotifyPolicyConfigVo configVo, IRdmNotifyPolicyHandler handler) {
         JSONObject result = (JSONObject) JSONObject.toJSON(configVo);
-        result.put("handler", target.getHandler().getClassName());
-        result.put("bizType", target.getHandler().getBizType());
-        NotifyPolicyVo defaultPolicyVo = notifyMapper.getDefaultNotifyPolicyByHandler(target.getHandler().getClassName());
+        result.put("handler", handler.getClassName());
+        result.put("bizType", handler.getBizType());
+        NotifyPolicyVo defaultPolicyVo = notifyMapper.getDefaultNotifyPolicyByHandler(handler.getClassName());
         if (defaultPolicyVo != null) {
             result.put("defaultPolicyId", defaultPolicyVo.getId());
             result.put("defaultPolicyName", defaultPolicyVo.getName());
@@ -80,13 +98,18 @@ public class RdmNotifyConfigServiceImpl implements RdmNotifyConfigService {
     @Override
     @Transactional
     public void saveConfig(String targetType, Long targetId, InvokeNotifyPolicyConfigVo configVo) {
+        // 关联设置也会写同一份应用配置，在读取配置前按应用串行化更新。
+        if ("app".equals(targetType)) {
+            appMapper.lockAppById(targetId);
+        }
         TargetContext target = resolveTarget(targetType, targetId);
         checkAuth(target.getProjectVo());
         if (configVo == null) {
             throw new RdmNotifyPolicyConfigInvalidException("通知策略配置不能为空");
         }
         configVo.setHandler(target.getHandler().getClassName());
-        validateConfig(configVo, target);
+        validatePolicy(configVo, target.getHandler());
+        validateParamMapping(configVo, target);
         INotifyServiceCrossoverService notifyService = CrossoverServiceFactory.getApi(INotifyServiceCrossoverService.class);
         InvokeNotifyPolicyConfigVo normalizedConfig = notifyService.regulateNotifyPolicyConfig(configVo);
         JSONObject container = target.getContainer();
@@ -108,11 +131,39 @@ public class RdmNotifyConfigServiceImpl implements RdmNotifyConfigService {
         }
     }
 
-    private void validateConfig(InvokeNotifyPolicyConfigVo configVo, TargetContext target) {
-        if (configVo == null) {
-            throw new RdmNotifyPolicyConfigInvalidException("通知策略配置不能为空");
+    @Override
+    public void validateTemplate(String bizType, JSONObject container) {
+        InvokeNotifyPolicyConfigVo config = TemplateNotifyMapping.read(bizType, container);
+        if (config == null) {
+            return;
         }
-        IRdmNotifyPolicyHandler handler = target.getHandler();
+        IRdmNotifyPolicyHandler handler = requireHandler(bizType);
+        config.setHandler(handler.getClassName());
+        try {
+            validatePolicy(config, handler);
+        } catch (NotifyPolicyNotFoundException | RdmNotifyPolicyConfigInvalidException e) {
+            String location = bizType;
+            if (config.getPolicyId() != null) {
+                location += " / " + config.getPolicyId();
+            }
+            throw new RdmTemplateConfigException(location + " / " + e.getMessage(), "notifyconfig");
+        }
+        TemplateNotifyMapping.validateAttributes(bizType, config, container);
+        container.put(NOTIFY_POLICY_CONFIG, JSONObject.toJSON(config));
+    }
+
+    @Override
+    public void copyToTemplate(String bizType, JSONObject source, JSONObject destination, List<AppAttrVo> attrs) {
+        TemplateNotifyMapping.copy(bizType, source, destination, attrs, true);
+    }
+
+    @Override
+    public void copyFromTemplate(String bizType, JSONObject source, JSONObject destination, List<AppAttrVo> attrs) {
+        TemplateNotifyMapping.copy(bizType, source, destination, attrs, false);
+    }
+
+    /** 项目和模板共用自定义策略、业务分类及触发点约束。 */
+    private void validatePolicy(InvokeNotifyPolicyConfigVo configVo, IRdmNotifyPolicyHandler handler) {
         if (configVo.getIsCustom() == 1) {
             if (configVo.getPolicyId() == null) {
                 throw new RdmNotifyPolicyConfigInvalidException("自定义通知策略不能为空");
@@ -136,7 +187,6 @@ public class RdmNotifyConfigServiceImpl implements RdmNotifyConfigService {
                 }
             }
         }
-        validateParamMapping(configVo, target);
     }
 
     /**

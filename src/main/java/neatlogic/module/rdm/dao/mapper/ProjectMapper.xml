@@ -32,8 +32,8 @@
                tras.label          as toStatusLabel,
                tras.color          as toStatusColor
         from rdm_app_status_rel rasr
-                 join rdm_app_status fras on rasr.from_status_id = fras.id
-                 join rdm_app_status tras on rasr.to_status_id = tras.id
+                 left join rdm_app_status fras on rasr.from_status_id = fras.id
+                 left join rdm_app_status tras on rasr.to_status_id = tras.id
                  join rdm_app ra on rasr.app_id = ra.id
         where ra.project_id = #{value}
     </select>
@@ -101,11 +101,13 @@
                ras.name,
                ras.label    as label,
                ras.sort     as sort,
+               ras.scope,
                ras.description,
                ras.color
         from rdm_app_status ras
                  join rdm_app ra on ras.app_id = ra.id
         where ra.project_id = #{value}
+        order by ras.app_id, ras.sort, ras.id
     </select>
 
     <select id="getAppAttrByProjectId" parameterType="java.lang.Long"
@@ -126,6 +128,7 @@
         from rdm_app_attr raa
                  join rdm_app ra on raa.app_id = ra.id
         where ra.project_id = #{value}
+        order by raa.app_id, raa.sort, raa.id
     </select>
 
     <resultMap id="projectUserMap" type="neatlogic.framework.rdm.dto.ProjectUserVo">
@@ -201,6 +204,7 @@
             <id property="id" column="appId"/>
             <result property="type" column="appType"/>
             <result property="sort" column="appSort"/>
+            <result property="isActive" column="appIsActive"/>
             <result property="configStr" column="configStr"/>
         </collection>
     </resultMap>
@@ -343,6 +347,7 @@
                c.id          AS appId,
                c.app_type    AS appType,
                c.sort        AS appSort,
+               c.is_active   AS appIsActive,
                c.config      AS configStr
         from rdm_project a
                  LEFT JOIN rdm_project_user b ON a.id = b.project_id
@@ -459,6 +464,7 @@
                                  color,
                                  type,
                                  template_id,
+                                 config,
                                  is_close,
                                  fcd,
                                  fcu)
@@ -470,6 +476,7 @@
                 #{color},
                 #{type},
                 #{templateId},
+                #{configStr},
                 #{isClose},
                 NOW(3),
                 #{fcu})

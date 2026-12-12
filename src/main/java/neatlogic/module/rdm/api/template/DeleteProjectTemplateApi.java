@@ -22,7 +22,7 @@ import neatlogic.framework.restful.annotation.OperationType;
 import neatlogic.framework.restful.annotation.Param;
 import neatlogic.framework.restful.constvalue.OperationTypeEnum;
 import neatlogic.framework.restful.core.privateapi.PrivateApiComponentBase;
-import neatlogic.module.rdm.dao.mapper.ProjectTemplateMapper;
+import neatlogic.module.rdm.service.ProjectTemplateService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -35,8 +35,7 @@ import javax.annotation.Resource;
 public class DeleteProjectTemplateApi extends PrivateApiComponentBase {
 
     @Resource
-    private ProjectTemplateMapper projectTemplateMapper;
-
+    private ProjectTemplateService projectTemplateService;
 
     @Override
     public String getName() {
@@ -52,7 +51,7 @@ public class DeleteProjectTemplateApi extends PrivateApiComponentBase {
     @Description(desc = "nmrat.deleteprojecttemplateapi.getname")
     @Override
     public Object myDoService(JSONObject paramObj) {
-        projectTemplateMapper.deleteProjectTemplate(paramObj.getLong("id"));
+        projectTemplateService.deleteTemplate(paramObj.getLong("id"));
         return null;
     }
 

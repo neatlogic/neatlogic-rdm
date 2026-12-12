@@ -18,6 +18,11 @@
       "name": "is_active",
       "type": "tinyint",
       "description": "是否激活。"
+    },
+    {
+      "name": "config",
+      "type": "text",
+      "description": "项目模板扩展配置，包含项目级通知设置。"
     }
   ],
   "indexes": [

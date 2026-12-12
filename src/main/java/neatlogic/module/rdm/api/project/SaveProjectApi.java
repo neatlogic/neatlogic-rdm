@@ -21,17 +21,15 @@ import neatlogic.framework.common.constvalue.ApiParamType;
 import neatlogic.framework.common.constvalue.GroupSearch;
 import neatlogic.framework.rdm.app.RdmAppCapability;
 import neatlogic.framework.rdm.app.RdmAppCapabilityRegistry;
-import neatlogic.framework.rdm.attrhandler.code.AttrHandlerFactory;
-import neatlogic.framework.rdm.attrhandler.code.IAttrValueHandler;
 import neatlogic.framework.rdm.auth.label.RDM_BASE;
-import neatlogic.framework.rdm.dto.*;
-import neatlogic.framework.rdm.enums.AttrType;
+import neatlogic.framework.rdm.dto.AppVo;
+import neatlogic.framework.rdm.dto.ProjectUserTypeVo;
+import neatlogic.framework.rdm.dto.ProjectUserVo;
+import neatlogic.framework.rdm.dto.ProjectVo;
 import neatlogic.framework.rdm.enums.ProjectUserType;
-import neatlogic.framework.rdm.enums.core.AppTypeManager;
 import neatlogic.framework.rdm.exception.CreateObjectSchemaException;
 import neatlogic.framework.rdm.exception.ProjectNameIsExistsException;
 import neatlogic.framework.rdm.exception.ProjectNotAuthException;
-import neatlogic.framework.rdm.exception.ProjectTemplateNotFoundException;
 import neatlogic.framework.rdm.notify.constvalue.RdmProjectNotifyTriggerType;
 import neatlogic.framework.rdm.notify.dto.RdmNotifyContextVo;
 import neatlogic.framework.restful.annotation.*;
@@ -40,14 +38,11 @@ import neatlogic.framework.restful.core.privateapi.PrivateApiComponentBase;
 import neatlogic.framework.restful.dto.ApiExampleVo;
 import neatlogic.framework.transaction.core.EscapeTransactionJob;
 import neatlogic.module.rdm.auth.ProjectAuthManager;
-import neatlogic.module.rdm.dao.mapper.AppMapper;
-import neatlogic.module.rdm.dao.mapper.AttrMapper;
 import neatlogic.module.rdm.dao.mapper.ProjectMapper;
-import neatlogic.module.rdm.dao.mapper.ProjectTemplateMapper;
 import neatlogic.module.rdm.notify.service.RdmNotifyService;
 import neatlogic.module.rdm.service.ProjectService;
+import neatlogic.module.rdm.service.ProjectTemplateService;
 import org.apache.commons.collections4.CollectionUtils;
-import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -60,15 +55,10 @@ import java.util.*;
 @Transactional
 public class SaveProjectApi extends PrivateApiComponentBase {
     @Resource
-    private AttrMapper attrMapper;
-    @Resource
     private ProjectMapper projectMapper;
 
     @Resource
-    private ProjectTemplateMapper projectTemplateMapper;
-
-    @Resource
-    private AppMapper appMapper;
+    private ProjectTemplateService projectTemplateService;
 
     @Resource
     private ProjectService projectService;
@@ -162,129 +152,9 @@ public class SaveProjectApi extends PrivateApiComponentBase {
         if (projectMapper.checkProjectNameIsExists(projectVo) > 0) {
             throw new ProjectNameIsExistsException(projectVo.getName());
         }
-        if (paramObj.getLong("id") == null) {
-            ProjectTemplateVo projectTemplateVo = projectTemplateMapper.getProjectTemplateById(projectVo.getTemplateId());
-            if (projectTemplateVo == null) {
-                throw new ProjectTemplateNotFoundException(projectVo.getTemplateId());
-            }
-            projectVo.setType(projectTemplateVo.getName());
-            projectMapper.insertProject(projectVo);
-            List<AppVo> appList = new ArrayList<>();
-            for (ProjectTemplateAppTypeVo appType : projectTemplateVo.getAppTypeList()) {
-                AppVo appVo = new AppVo();
-                appVo.setProjectId(projectVo.getId());
-                appVo.setType(appType.getAppType());
-                appVo.setSort(appType.getSort());
-                appVo.setIsActive(1);
-                appMapper.insertApp(appVo);
-                AttrType[] attrTypeList = AppTypeManager.getAttrList(appType.getAppType());
-                boolean hasAttr = false;
-                if (appType.getConfig() != null) {
-                    JSONArray attrObjList = appType.getConfig().getJSONArray("attrList");
-                    if (CollectionUtils.isNotEmpty(attrObjList)) {
-                        hasAttr = true;
-                        for (int i = 0; i < attrObjList.size(); i++) {
-                            JSONObject attrObj = attrObjList.getJSONObject(i);
-                            AppAttrVo appAttrVo = JSON.toJavaObject(attrObj, AppAttrVo.class);
-                            appAttrVo.setSort(i + 1);
-                            if (appAttrVo.getIsRequired() == null) {
-                                appAttrVo.setIsRequired(0);
-                            }
-                            if (appAttrVo.getIsActive() == null) {
-                                appAttrVo.setIsActive(0);
-                            }
-                            if (appAttrVo.getIsPrivate() == null) {
-                                appAttrVo.setIsPrivate(0);
-                            }
-                            if (StringUtils.isBlank(appAttrVo.getStatKey())) {
-                                appAttrVo.setStatKey(null);
-                            }
-                            //如果是内置属性检查是否还存在
-                            if (appAttrVo.getIsPrivate().equals(0) || (appAttrVo.getIsPrivate().equals(1) && AttrType.get(appAttrVo.getType()) != null)) {
-                                appAttrVo.setId(null);
-                                appAttrVo.setAppId(appVo.getId());
-                                appVo.addAppAttr(appAttrVo);
-                                attrMapper.insertAppAttr(appAttrVo);
-                            }
-                        }
-                    }
-                    JSONArray statusObjList = appType.getConfig().getJSONArray("statusList");
-                    JSONArray statusRelObjList = appType.getConfig().getJSONArray("statusRelList");
-                    List<AppStatusVo> statusList = new ArrayList<>();
-                    List<AppStatusRelVo> statusRelList = new ArrayList<>();
-
-                    if (CollectionUtils.isNotEmpty(statusObjList)) {
-                        for (int i = 0; i < statusObjList.size(); i++) {
-                            AppStatusVo statusVo = JSON.toJavaObject(statusObjList.getJSONObject(i), AppStatusVo.class);
-                            statusVo.setId(null);
-                            statusVo.setAppId(appVo.getId());
-                            statusList.add(statusVo);
-                        }
-                    }
-                    if (CollectionUtils.isNotEmpty(statusRelObjList)) {
-                        for (int i = 0; i < statusRelObjList.size(); i++) {
-                            AppStatusRelVo statusRelVo = JSON.toJavaObject(statusRelObjList.getJSONObject(i), AppStatusRelVo.class);
-                            statusRelVo.setFromStatusId(null);
-                            statusRelVo.setToStatusId(null);
-                            statusRelVo.setId(null);
-                            Optional<AppStatusVo> opFrom = statusList.stream().filter(d -> d.getUuid().equals(statusRelVo.getFromStatusUuid())).findFirst();
-                            if (opFrom.isPresent()) {
-                                AppStatusVo statusVo = opFrom.get();
-                                statusRelVo.setFromStatusId(statusVo.getId());
-                            } else {
-                                if (statusRelVo.getFromStatusUuid().equals("0")) {
-                                    statusRelVo.setFromStatusId(0L);
-                                } else {
-                                    continue;
-                                }
-                            }
-                            Optional<AppStatusVo> toOp = statusList.stream().filter(d -> d.getUuid().equals(statusRelVo.getToStatusUuid())).findFirst();
-                            if (toOp.isPresent()) {
-                                AppStatusVo statusVo = toOp.get();
-                                statusRelVo.setToStatusId(statusVo.getId());
-                            } else {
-                                if (statusRelVo.getToStatusUuid().equals("0")) {
-                                    statusRelVo.setToStatusId(0L);
-                                } else {
-                                    continue;
-                                }
-                            }
-                            statusRelVo.setAppId(appVo.getId());
-                            statusRelList.add(statusRelVo);
-                        }
-                    }
-                    for (AppStatusVo status : statusList) {
-                        appMapper.insertAppStatus(status);
-                    }
-                    for (AppStatusRelVo statusRel : statusRelList) {
-                        appMapper.insertAppStatusRel(statusRel);
-                    }
-                }
-                if (!hasAttr) {
-                    if (attrTypeList != null) {
-                        int sort = 1;
-                        for (AttrType attrType : attrTypeList) {
-                            IAttrValueHandler handler = AttrHandlerFactory.getHandler(attrType.getType());
-                            if (handler != null && (handler.getBelong() == null || projectTemplateVo.getAppTypeList().stream().anyMatch(d -> d.getAppType().equalsIgnoreCase(handler.getBelong())))) {
-                                AppAttrVo appAttrVo = new AppAttrVo();
-                                appAttrVo.setName(attrType.getName());
-                                appAttrVo.setLabel(attrType.getLabel());
-                                appAttrVo.setType(attrType.getType());
-                                appAttrVo.setSort(sort);
-                                appAttrVo.setIsRequired(0);
-                                appAttrVo.setIsPrivate(1);
-                                appAttrVo.setIsActive(1);
-                                appAttrVo.setAppId(appVo.getId());
-                                appVo.addAppAttr(appAttrVo);
-                                attrMapper.insertAppAttr(appAttrVo);
-                                sort += 1;
-                            }
-                        }
-                    }
-                }
-
-                appList.add(appVo);
-            }
+        if (id == null) {
+            // 所有应用的流转和属性校验完成后，再执行独立事务中的建表操作。
+            List<AppVo> appList = projectTemplateService.createProject(projectVo);
             for (AppVo appVo : appList) {
                 if (RdmAppCapabilityRegistry.has(appVo.getType(), RdmAppCapability.OBJECT_SCHEMA)) {
                     EscapeTransactionJob.State s = projectService.buildObjectSchema(appVo);

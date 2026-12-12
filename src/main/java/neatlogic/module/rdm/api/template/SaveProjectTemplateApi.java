@@ -17,14 +17,11 @@ import com.alibaba.fastjson.JSONObject;
 import neatlogic.framework.auth.core.AuthAction;
 import neatlogic.framework.common.constvalue.ApiParamType;
 import neatlogic.framework.rdm.auth.label.PROJECT_TEMPLATE_MANAGE;
-import neatlogic.framework.rdm.dto.ProjectTemplateAppTypeVo;
 import neatlogic.framework.rdm.dto.ProjectTemplateVo;
-import neatlogic.framework.rdm.exception.AppTypeIsEmptyException;
 import neatlogic.framework.restful.annotation.*;
 import neatlogic.framework.restful.constvalue.OperationTypeEnum;
 import neatlogic.framework.restful.core.privateapi.PrivateApiComponentBase;
-import neatlogic.module.rdm.dao.mapper.ProjectTemplateMapper;
-import org.apache.commons.collections4.CollectionUtils;
+import neatlogic.module.rdm.service.ProjectTemplateService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -37,8 +34,7 @@ import javax.annotation.Resource;
 public class SaveProjectTemplateApi extends PrivateApiComponentBase {
 
     @Resource
-    private ProjectTemplateMapper projectTemplateMapper;
-
+    private ProjectTemplateService projectTemplateService;
 
     @Override
     public String getName() {
@@ -53,6 +49,7 @@ public class SaveProjectTemplateApi extends PrivateApiComponentBase {
     @Input({@Param(name = "id", desc = "common.templateid", type = ApiParamType.LONG),
             @Param(name = "name", desc = "common.name", isRequired = true, maxLength = 50, xss = true, type = ApiParamType.STRING),
             @Param(name = "isActive", desc = "common.isactive", defaultValue = "0", rule = "0,1", type = ApiParamType.INTEGER),
+            @Param(name = "config", desc = "common.config", type = ApiParamType.JSONOBJECT),
             @Param(name = "appTypeList", desc = "nfrd.projecttemplatevo.entityfield.name.apptypelist", isRequired = true, type = ApiParamType.JSONARRAY)})
     @Output({@Param(name = "id", desc = "common.templateid", type = ApiParamType.LONG)})
     @Description(desc = "nmrat.saveprojecttemplateapi.getname")
@@ -60,25 +57,7 @@ public class SaveProjectTemplateApi extends PrivateApiComponentBase {
     public Object myDoService(JSONObject paramObj) {
         Long id = paramObj.getLong("id");
         ProjectTemplateVo projectTemplateVo = JSON.toJavaObject(paramObj, ProjectTemplateVo.class);
-        if (projectTemplateVo.getAppTypeList().isEmpty()) {
-            throw new AppTypeIsEmptyException();
-        }
-        if (id == null) {
-            projectTemplateMapper.insertProjectTemplate(projectTemplateVo);
-        } else {
-            projectTemplateMapper.updateProjectTemplate(projectTemplateVo);
-            projectTemplateMapper.deleteProjectTemplateAppTypeByTemplateId(projectTemplateVo.getId());
-        }
-        if (CollectionUtils.isNotEmpty(projectTemplateVo.getAppTypeList())) {
-            int sort = 1;
-            for (ProjectTemplateAppTypeVo appTypeVo : projectTemplateVo.getAppTypeList()) {
-                appTypeVo.setTemplateId(projectTemplateVo.getId());
-                appTypeVo.setSort(sort);
-                projectTemplateMapper.insertProjectTemplateAppType(appTypeVo);
-                sort += 1;
-            }
-        }
-        return projectTemplateVo.getId();
+        return projectTemplateService.saveTemplate(projectTemplateVo, id == null);
     }
 
     @Override
