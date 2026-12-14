@@ -22,6 +22,11 @@
         WHERE schema_name = #{value}
     </select>
 
+    <select id="getSyncColumnType" resultType="string" flushCache="true">
+        select data_type from information_schema.columns
+        where table_schema = #{schemaName} and table_name = concat('rdm_app_', #{appId}) and column_name = cast(#{attrId} as char)
+    </select>
+
     <insert id="insertAppTableAttr">
         ALTER TABLE ${tableName}
         ADD COLUMN `${appAttrVo.id}`
@@ -46,7 +51,7 @@
             </when>
             <otherwise>TEXT</otherwise>
         </choose>
-        NULL COMMENT '${appAttrVo.label}'
+        NULL COMMENT #{appAttrVo.label}
         <choose>
             <when test="appAttrVo.type == 'number' or appAttrVo.type == 'date' or appAttrVo.type == 'time' or appAttrVo.type == 'datetime' or appAttrVo.type == 'enum'">
                 ,ADD KEY `index_${appAttrVo.id}` (`${appAttrVo.id}`)
@@ -72,8 +77,21 @@
         DROP TABLE IF EXISTS ${tableName}
     </delete>
 
+    <select id="hasAppAttrIndex" resultType="boolean">
+        SELECT EXISTS(
+            SELECT 1 FROM information_schema.statistics
+            WHERE table_schema = #{schemaName}
+              AND table_name = CONCAT('rdm_app_', #{appId})
+              AND index_name = CONCAT('index_', #{attrId})
+              AND column_name IS NULL
+        )
+    </select>
+
     <delete id="deleteAppTableAttr">
         ALTER TABLE ${tableName}
+            <if test="dropIndex">
+                DROP INDEX `index_${appAttrVo.id}`,
+            </if>
             DROP COLUMN `${appAttrVo.id}`
     </delete>
 </mapper>

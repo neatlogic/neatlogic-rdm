@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="neatlogic.module.rdm.dao.mapper.ProjectTemplateSyncMapper">
+    <sql id="linked">
+        FROM rdm_project p WHERE p.template_id=#{templateId}
+        <if test="keyword != null and keyword != ''">AND p.name LIKE concat('%',#{keyword},'%')</if>
+    </sql>
+    <select id="countProjects" resultType="int">
+        SELECT count(*) <include refid="linked"/>
+    </select>
+    <select id="projects" resultType="com.alibaba.fastjson.JSONObject">
+        SELECT p.id,p.name,coalesce(p.is_close,0) AS isClosed,
+            (SELECT group_concat(u.user_name ORDER BY u.user_name) FROM rdm_project_user pu
+              JOIN user u ON pu.user_id=u.uuid WHERE pu.user_type='owner' AND pu.project_id=p.id) AS owner
+        <include refid="linked"/> ORDER BY p.id LIMIT #{offset},#{pageSize}
+    </select>
+    <select id="project" resultType="com.alibaba.fastjson.JSONObject" useCache="false" flushCache="true">
+        SELECT id,name,coalesce(is_close,0) AS isClosed FROM rdm_project
+        WHERE id=#{projectId} AND template_id=#{templateId}
+        <if test="lock">FOR UPDATE</if>
+    </select>
+    <select id="lockApps" resultType="long" flushCache="true" useCache="false">
+        SELECT id FROM rdm_app WHERE project_id=#{value} ORDER BY id FOR UPDATE
+    </select>
+    <select id="active" resultType="long" useCache="false">
+        SELECT id FROM rdm_project_template_sync_task
+        WHERE template_id=#{value} AND status IN ('queued','running') LIMIT 1
+    </select>
+    <insert id="addTask">
+        INSERT INTO rdm_project_template_sync_task
+        (id,template_id,template_name,template_snapshot,status,total_count,operator_uuid,retry_task_id)
+        VALUES (#{taskId},#{templateId},#{templateName},#{snapshot},'queued',#{totalCount},#{operatorUuid},#{retryTaskId})
+    </insert>
+    <insert id="addProject">
+        INSERT INTO rdm_project_template_sync_project (task_id,project_id,project_name,selection,status)
+        VALUES (#{taskId},#{projectId},#{name},#{selection},'queued')
+    </insert>
+    <sql id="summary">
+        SELECT t.id,t.template_id AS templateId,t.template_name AS templateName,t.status,t.total_count AS totalCount,
+               t.success_count AS successCount,t.failed_count AS failedCount,t.retry_task_id AS retryTaskId,
+               t.operator_uuid AS operatorUuid,coalesce(u.user_name,t.operator_uuid) AS operator,
+               t.create_time AS createTime,t.end_time AS endTime
+        FROM rdm_project_template_sync_task t LEFT JOIN user u ON u.uuid=t.operator_uuid
+    </sql>
+    <select id="countTasks" resultType="int">
+        SELECT count(*) FROM rdm_project_template_sync_task WHERE template_id=#{value}
+    </select>
+    <select id="tasks" resultType="com.alibaba.fastjson.JSONObject">
+        <include refid="summary"/> WHERE t.template_id=#{templateId} ORDER BY t.id DESC LIMIT #{offset},#{pageSize}
+    </select>
+    <select id="task" resultType="com.alibaba.fastjson.JSONObject">
+        <include refid="summary"/> WHERE t.id=#{value}
+    </select>
+    <select id="progress" resultType="com.alibaba.fastjson.JSONObject">
+        SELECT project_id AS projectId,project_name AS name,status,current_step AS currentStep,error,selection LIKE '%"event:%' AS eventRelated,start_time AS startTime,end_time AS endTime
+        FROM rdm_project_template_sync_project WHERE task_id=#{value} ORDER BY project_id
+    </select>
+    <select id="failures" resultType="com.alibaba.fastjson.JSONObject">
+        SELECT project_id AS projectId,selection FROM rdm_project_template_sync_project
+        WHERE task_id=#{value} AND status='failed' ORDER BY project_id
+    </select>
+    <insert id="addDetail">
+        INSERT INTO rdm_project_template_sync_detail
+        (id,task_id,project_id,app_type,config_type,config_key,config_name,action,before_config,after_config,status,error)
+        VALUES (#{id},#{taskId},#{projectId},#{appType},#{type},#{key},#{name},#{action},#{beforeJson},#{afterJson},#{status},#{error})
+    </insert>
+    <sql id="visible">
+        FROM rdm_project_template_sync_detail WHERE task_id=#{taskId} AND project_id=#{projectId}
+        <if test="!events">AND config_type != 'event'</if>
+    </sql>
+    <select id="countDetails" resultType="int">
+        SELECT count(*) <include refid="visible"/>
+    </select>
+    <select id="details" resultType="com.alibaba.fastjson.JSONObject">
+        SELECT id,app_type AS appType,config_type AS type,config_key AS `key`,config_name AS name,action,
+               before_config AS beforeJson,after_config AS afterJson,status,error
+        <include refid="visible"/> ORDER BY id LIMIT #{offset},#{pageSize}
+    </select>
+    <!-- 租约只在项目之间或非事务建表阶段可能超时，写配置时锁定任务行并复核执行者。 -->
+    <sql id="claimable">
+        (status='queued' OR (status='running' AND heartbeat &lt; date_sub(now(3),INTERVAL 5 MINUTE)))
+    </sql>
+    <select id="pending" resultType="long">
+        SELECT id FROM rdm_project_template_sync_task WHERE <include refid="claimable"/> ORDER BY id LIMIT 10
+    </select>
+    <update id="claim">
+        UPDATE rdm_project_template_sync_task SET worker_uuid=#{worker},heartbeat=now(3),status='running',
+            start_time=coalesce(start_time,now(3)) WHERE id=#{taskId} AND <include refid="claimable"/>
+    </update>
+    <select id="owned" resultType="com.alibaba.fastjson.JSONObject" flushCache="true" useCache="false">
+        SELECT template_snapshot AS snapshot,operator_uuid AS operatorUuid,template_id AS templateId
+        FROM rdm_project_template_sync_task WHERE id=#{taskId} AND worker_uuid=#{worker} AND status='running' FOR UPDATE
+    </select>
+    <select id="next" resultType="com.alibaba.fastjson.JSONObject" useCache="false" flushCache="true">
+        SELECT p.project_id AS projectId,p.selection FROM rdm_project_template_sync_project p
+        JOIN rdm_project_template_sync_task t ON p.task_id=t.id
+        WHERE t.id=#{taskId} AND t.worker_uuid=#{worker} AND t.status='running' AND p.status IN ('queued','running')
+        ORDER BY p.project_id LIMIT 1
+    </select>
+    <update id="startProject">
+        UPDATE rdm_project_template_sync_project p JOIN rdm_project_template_sync_task t ON t.id=p.task_id
+        SET p.status='running',p.current_step=#{step},p.start_time=coalesce(p.start_time,now(3)),t.heartbeat=now(3)
+        WHERE t.id=#{taskId} AND t.worker_uuid=#{worker} AND t.status='running' AND p.project_id=#{projectId}
+          AND p.status IN ('queued','running')
+    </update>
+    <update id="finishProject">
+        UPDATE rdm_project_template_sync_project SET status=#{status},current_step=#{step},error=#{error},end_time=now(3)
+        WHERE task_id=#{taskId} AND project_id=#{projectId} AND status='running'
+    </update>
+    <update id="finishStep">
+        UPDATE rdm_project_template_sync_task
+        SET heartbeat=now(3),
+        <if test="status == 'success'">success_count=success_count+1,</if>
+        <if test="status == 'failed'">failed_count=failed_count+1,</if>
+        end_time=IF(success_count+failed_count=total_count,now(3),NULL),
+        status=CASE WHEN success_count+failed_count &lt; total_count THEN 'running'
+                    WHEN failed_count=0 THEN 'success' WHEN success_count=0 THEN 'failed' ELSE 'partial' END
+        WHERE id=#{taskId} AND worker_uuid=#{worker} AND status='running'
+    </update>
+</mapper>

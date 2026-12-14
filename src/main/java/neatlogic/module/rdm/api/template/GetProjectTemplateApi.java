@@ -52,11 +52,12 @@ public class GetProjectTemplateApi extends PrivateApiComponentBase {
     @Override
     public Object myDoService(JSONObject paramObj) {
         ProjectTemplateVo template = projectTemplateService.getTemplate(paramObj.getLong("id"));
-        // 保留普通用户查询模板基础信息的能力，通知参数和策略仅对模板管理员展示。
+        // 保留普通用户查询模板基础信息的能力，事件、通知参数和策略仅对模板管理员展示。
         if (template != null && !AuthActionChecker.check(PROJECT_TEMPLATE_MANAGE.class)) {
             template.getConfig().remove("notifyPolicyConfig");
             for (ProjectTemplateAppTypeVo app : template.getAppTypeList()) {
                 app.getConfig().remove("notifyPolicyConfig");
+                app.getConfig().remove("eventList");
             }
         }
         return template;

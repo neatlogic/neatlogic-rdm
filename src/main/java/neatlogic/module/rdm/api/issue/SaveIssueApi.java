@@ -161,6 +161,8 @@ public class SaveIssueApi extends PrivateApiComponentBase {
             throw new ParamIrregularException("name");
         }
 
+        validateSelectValues(issueVo, oldIssue);
+
         //自动替换关系配置中的处理人
         if (issueVo.getStatus() != null) {
             Long oldIssueId = 0L;
@@ -277,6 +279,30 @@ public class SaveIssueApi extends PrivateApiComponentBase {
             resultSet.addAll(issueVo.getUserIdList());
         }
         return resultSet;
+    }
+
+    /** 允许原样回传历史选项。新增或主动修改值时，按当前应用的选项及多选限制验证。 */
+    static void validateSelectValues(IssueVo issue, IssueVo previous) {
+        if (CollectionUtils.isEmpty(issue.getAttrList())) {
+            return;
+        }
+        for (IssueAttrVo attr : issue.getAttrList()) {
+            if (!"select".equals(attr.getAttrType()) || CollectionUtils.isEmpty(attr.getValueList())) {
+                continue;
+            }
+            if (previous != null && Objects.equals(previous.getAppId(), issue.getAppId())
+                    && CollectionUtils.isNotEmpty(previous.getAttrList()) && previous.getAttrList().stream()
+                    .anyMatch(old -> Objects.equals(old.getAttrId(), attr.getAttrId()) && old.getValueList() != null
+                            && CollectionUtils.isEqualCollection(old.getValueList(), attr.getValueList()))) {
+                continue;
+            }
+            JSONObject config = attr.getConfig();
+            if (config == null || config.getJSONArray("members") == null
+                    || !config.getJSONArray("members").containsAll(attr.getValueList())
+                    || (attr.getValueList().size() > 1 && config.getIntValue("isMultiple") != 1)) {
+                throw new neatlogic.framework.exception.core.ApiRuntimeException("rdmsync.option", attr.getAttrName());
+            }
+        }
     }
 
     private void prepareAttr(IssueVo issueVo) {

@@ -417,4 +417,59 @@
         from rdm_app_catalog
         where id = #{value}
     </delete>
+
+    <select id="listSyncApps" resultType="neatlogic.framework.rdm.dto.AppVo">
+        select id, app_type as type, project_id as projectId, sort, is_active as isActive, config as configStr
+        from rdm_app where project_id = #{value} order by sort, id
+    </select>
+
+    <select id="countSyncStatusIssues" resultType="int">
+        select count(*) from rdm_issue where app_id = #{appId} and status in
+        <foreach collection="statuses" item="id" open="(" close=")" separator=",">#{id}</foreach>
+    </select>
+
+    <select id="countSyncOptionIssues" resultType="int">
+        select count(*) from ${attr.tableName} x join rdm_issue i on i.id = x.issue_id
+        where i.app_id = #{attr.appId} and
+        case when json_valid(x.`${attr.id}`) then (
+            <foreach collection="removed" item="value" separator=" or ">
+                json_contains(x.`${attr.id}`, json_quote(#{value}))
+            </foreach>
+            <if test="single">
+                <if test="removed.size() > 0">or</if>
+                json_length(x.`${attr.id}`) &gt; 1
+            </if>
+        ) else x.`${attr.id}` in
+        <choose>
+            <when test="removed.size() > 0">
+                <foreach collection="removed" item="value" open="(" close=")" separator=",">#{value}</foreach>
+            </when>
+            <otherwise>(null)</otherwise>
+        </choose> end
+    </select>
+
+    <select id="hasSyncEvents" resultType="boolean">
+        select exists(select 1 from rdm_event_handler where app_id = #{value})
+    </select>
+
+    <select id="hasSyncResource" resultType="boolean">
+        select exists(
+        <choose>
+            <when test="type == 'catalog'">
+                select 1 from rdm_app_catalog where app_id = #{app.id} and id = #{value}
+            </when>
+            <when test="type == 'iteration'">
+                select 1 from rdm_iteration where project_id = #{app.projectId} and id = #{value}
+            </when>
+            <when test="type == 'file'">
+                select 1 from file where id = #{value}
+            </when>
+            <when test="type == 'worker'">
+                select 1 from rdm_project_user p join `user` u on u.uuid = p.user_id
+                where p.project_id = #{app.projectId} and p.user_id = #{value} and u.is_active = 1 and u.is_delete = 0
+            </when>
+            <otherwise>select 1 from `user` where uuid = #{value} and is_active = 1 and is_delete = 0</otherwise>
+        </choose>
+        )
+    </select>
 </mapper>

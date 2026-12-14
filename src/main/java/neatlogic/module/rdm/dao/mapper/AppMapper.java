@@ -81,4 +81,20 @@ public interface AppMapper {
 
     void deleteAppStatusById(Long id);
 
+
+    /** 仅装载项目同步所需的应用信息，包括已停用应用。 */
+    List<AppVo> listSyncApps(Long projectId);
+
+    /** 统计模板外状态上的工作项，不修改其状态。 */
+    int countSyncStatusIssues(@Param("appId") Long appId, @Param("statuses") List<Long> statuses);
+
+    /** 每个受影响工作项只计一次，包含多选改为单选的情形。 */
+    int countSyncOptionIssues(@Param("attr") AppAttrVo attr, @Param("removed") List<String> removed,
+                              @Param("single") boolean single);
+
+    /** 商业功能不可用时只检查是否有历史规则，不读取插件配置。 */
+    boolean hasSyncEvents(Long appId);
+
+    /** 只保留当前项目中仍然有效的资源默认值。 */
+    boolean hasSyncResource(@Param("app") AppVo app, @Param("type") String type, @Param("value") String value);
 }

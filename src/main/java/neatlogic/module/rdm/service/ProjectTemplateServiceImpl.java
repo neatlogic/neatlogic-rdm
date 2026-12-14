@@ -8,8 +8,12 @@ import neatlogic.framework.rdm.attrhandler.code.IAttrValueHandler;
 import neatlogic.framework.rdm.dto.*;
 import neatlogic.framework.rdm.enums.AttrType;
 import neatlogic.framework.rdm.enums.core.AppTypeManager;
+import neatlogic.framework.rdm.event.RdmEventRuntimeCapabilityFactory;
+import neatlogic.framework.rdm.event.RdmTemplateEventService;
 import neatlogic.framework.rdm.exception.AppTypeIsEmptyException;
+import neatlogic.framework.rdm.exception.ProjectNotAuthException;
 import neatlogic.framework.rdm.exception.ProjectTemplateNotFoundException;
+import neatlogic.framework.rdm.exception.event.RdmEventCapabilityUnavailableException;
 import neatlogic.module.rdm.dao.mapper.AppMapper;
 import neatlogic.module.rdm.dao.mapper.AttrMapper;
 import neatlogic.module.rdm.dao.mapper.ProjectMapper;
@@ -48,6 +52,9 @@ public class ProjectTemplateServiceImpl implements ProjectTemplateService {
         if (template != null) {
             for (ProjectTemplateAppTypeVo app : template.getAppTypeList()) {
                 TemplateAppConfig.normalize(app);
+                if (RdmEventRuntimeCapabilityFactory.templateService() == null) {
+                    app.getConfig().remove("eventList");
+                }
             }
         }
         return template;
@@ -77,16 +84,11 @@ public class ProjectTemplateServiceImpl implements ProjectTemplateService {
     @Override
     @Transactional
     public Long saveTemplate(ProjectTemplateVo template, boolean isNew) {
-        Map<String, ProjectTemplateAppTypeVo> previous = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        ProjectTemplateVo saved = null;
         if (!isNew) {
-            ProjectTemplateVo saved = lockTemplate(template.getId());
-            // 兼容未提交扩展字段的旧客户端，保留其他设置。
-            saved.getConfig().forEach(template.getConfig()::putIfAbsent);
-            for (ProjectTemplateAppTypeVo app : saved.getAppTypeList()) {
-                previous.put(app.getAppType(), app);
-            }
+            saved = lockTemplate(template.getId());
         }
-        validate(template, previous);
+        List<ProjectTemplateAppTypeVo> hidden = prepareDraft(template, saved);
         if (isNew) {
             projectTemplateMapper.insertProjectTemplate(template);
         } else {
@@ -99,12 +101,87 @@ public class ProjectTemplateServiceImpl implements ProjectTemplateService {
             app.setSort(sort++);
             projectTemplateMapper.insertProjectTemplateAppType(app);
         }
+        for (ProjectTemplateAppTypeVo app : hidden) {
+            app.setTemplateId(template.getId());
+            projectTemplateMapper.insertProjectTemplateAppType(app);
+        }
         notifyDependencyService.saveTemplate(template);
         return template.getId();
     }
 
+    @Override
+    public void validateDraft(ProjectTemplateVo template) {
+        ProjectTemplateVo saved = projectTemplateMapper.getProjectTemplateById(template.getId());
+        if (saved == null) {
+            throw new ProjectTemplateNotFoundException(template.getId());
+        }
+        prepareDraft(template, saved);
+    }
+
+    /** 同步预览与模板保存使用相同的校验和旧配置合并规则。 */
+    private List<ProjectTemplateAppTypeVo> prepareDraft(ProjectTemplateVo template, ProjectTemplateVo saved) {
+        Map<String, ProjectTemplateAppTypeVo> previous = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        List<ProjectTemplateAppTypeVo> hidden = new ArrayList<>();
+        RdmTemplateEventService events = RdmEventRuntimeCapabilityFactory.templateService();
+        if (saved != null) {
+            // 兼容未提交扩展字段的旧客户端，保留其他设置。
+            saved.getConfig().forEach(template.getConfig()::putIfAbsent);
+            for (ProjectTemplateAppTypeVo app : saved.getStoredApps()) {
+                if (AppTypeManager.isContain(app.getAppType())) {
+                    previous.put(app.getAppType(), app);
+                } else {
+                    // 未安装对应模块时，页面看不到该应用，不能随整表重写丢失配置。
+                    hidden.add(app);
+                }
+            }
+        }
+        if (CollectionUtils.isEmpty(template.getAppTypeList())) {
+            throw new AppTypeIsEmptyException();
+        }
+        prepareEvents(template, previous, events);
+        validate(template, previous, events);
+        return hidden;
+    }
+
+    /** 客户端未提交事件时沿用数据库原值，只有授权有效时才允许显式清空。 */
+    private void prepareEvents(ProjectTemplateVo template, Map<String, ProjectTemplateAppTypeVo> previous,
+                               RdmTemplateEventService events) {
+        Set<String> submitted = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        for (ProjectTemplateAppTypeVo app : template.getAppTypeList()) {
+            submitted.add(app.getAppType());
+            JSONObject config = app.getConfig();
+            ProjectTemplateAppTypeVo old = previous.get(app.getAppType());
+            if (config != null && config.containsKey("eventList")) {
+                if (events == null) {
+                    throw new RdmEventCapabilityUnavailableException();
+                }
+                if (!(config.get("eventList") instanceof JSONArray)) {
+                    throw new RdmTemplateConfigException(app.getAppType() + " / eventList", "invalid");
+                }
+            } else if (hasEvents(old)) {
+                if (config == null) {
+                    TemplateAppConfig.normalize(app);
+                }
+                app.getConfig().put("eventList", old.getConfig().get("eventList"));
+            }
+        }
+        if (events == null) {
+            for (ProjectTemplateAppTypeVo app : previous.values()) {
+                if (!submitted.contains(app.getAppType()) && hasEvents(app)) {
+                    throw new RdmEventCapabilityUnavailableException();
+                }
+            }
+        }
+    }
+
+    /** 仅识别有无事件，具体插件内容由商业模块处理。 */
+    private boolean hasEvents(ProjectTemplateAppTypeVo app) {
+        return app != null && app.getConfig() != null && CollectionUtils.isNotEmpty(app.getConfig().getJSONArray("eventList"));
+    }
+
     /** 先检查全部应用，再写项目及其业务表。 */
-    private void validate(ProjectTemplateVo template, Map<String, ProjectTemplateAppTypeVo> previous) {
+    private void validate(ProjectTemplateVo template, Map<String, ProjectTemplateAppTypeVo> previous,
+                          RdmTemplateEventService events) {
         if (CollectionUtils.isEmpty(template.getAppTypeList())) {
             throw new AppTypeIsEmptyException();
         }
@@ -130,12 +207,20 @@ public class ProjectTemplateServiceImpl implements ProjectTemplateService {
                 app.getConfig().putIfAbsent("notifyPolicyConfig", oldApp.getConfig().get("notifyPolicyConfig"));
             }
             notifyConfigService.validateTemplate(app.getAppType(), app.getConfig());
+            if (events != null && hasEvents(app)) {
+                events.validate(app.getAppType(), app.getConfig());
+            }
         }
     }
 
     @Override
     @Transactional
-    public void saveFromProject(ProjectVo project, String name) {
+    public ProjectTemplateResultVo saveFromProject(ProjectVo project, String name) {
+        RdmTemplateEventService events = RdmEventRuntimeCapabilityFactory.templateService();
+        boolean hasRules = projectTemplateMapper.hasProjectEvents(project.getId());
+        if (events != null && hasRules && !project.getIsOwner() && !project.getIsLeader()) {
+            throw new ProjectNotAuthException(project.getName());
+        }
         List<AppAttrVo> attrs = projectMapper.getAppAttrByProjectId(project.getId());
         List<AppStatusVo> statuses = projectMapper.getAppStatusByProjectId(project.getId());
         List<AppStatusRelVo> relations = projectMapper.getAppStatusRelByProjectId(project.getId());
@@ -158,7 +243,14 @@ public class ProjectTemplateServiceImpl implements ProjectTemplateService {
             List<AppAttrVo> appAttrs = attrs.stream().filter(a -> app.getId().equals(a.getAppId())).collect(Collectors.toList());
             config.put("attrList", JSON.toJSON(appAttrs));
             notifyConfigService.copyToTemplate(app.getType(), app.getConfig(), config, appAttrs);
-            config.put("statusList", JSON.toJSON(statuses.stream().filter(s -> app.getId().equals(s.getAppId())).collect(Collectors.toList())));
+            List<AppStatusVo> appStatuses = statuses.stream().filter(s -> app.getId().equals(s.getAppId())).collect(Collectors.toList());
+            config.put("statusList", JSON.toJSON(appStatuses));
+            if (events != null && hasRules) {
+                app.setAttrList(appAttrs);
+                app.setStatusList(appStatuses);
+                app.setProjectId(project.getId());
+                events.exportEvents(app, config);
+            }
             config.put("statusRelList", JSON.toJSON(relations.stream().filter(r -> app.getId().equals(r.getAppId())).collect(Collectors.toList())));
             ProjectTemplateAppTypeVo entry = new ProjectTemplateAppTypeVo();
             entry.setAppType(app.getType());
@@ -166,17 +258,21 @@ public class ProjectTemplateServiceImpl implements ProjectTemplateService {
             apps.add(entry);
         }
         template.setAppTypeList(apps);
-        saveTemplate(template, true);
+        Long templateId = saveTemplate(template, true);
+        return new ProjectTemplateResultVo(templateId, hasRules && events == null, null);
     }
 
     @Override
     @Transactional
-    public List<AppVo> createProject(ProjectVo project) {
+    public ProjectTemplateResultVo createProject(ProjectVo project) {
         ProjectTemplateVo template = lockTemplate(project.getTemplateId());
         if (!Integer.valueOf(1).equals(template.getIsActive())) {
             throw new RdmTemplateConfigException(template.getName(), "inactive");
         }
-        validate(template, Collections.emptyMap());
+        RdmTemplateEventService events = RdmEventRuntimeCapabilityFactory.templateService();
+        boolean skipped = events == null && CollectionUtils.isNotEmpty(template.getStoredApps())
+                && template.getStoredApps().stream().anyMatch(this::hasEvents);
+        validate(template, Collections.emptyMap(), events);
         project.setType(template.getName());
         // 首次创建通知也使用模板策略，忽略建项请求中未经校验的扩展配置。
         JSONObject projectConfig = new JSONObject();
@@ -203,10 +299,13 @@ public class ProjectTemplateServiceImpl implements ProjectTemplateService {
                 appMapper.saveAppConfig(app);
             }
             createStatuses(app, entry.getConfig());
+            if (events != null && hasEvents(entry)) {
+                events.importEvents(app, entry.getConfig());
+            }
             apps.add(app);
         }
         notifyDependencyService.createProject(project, apps);
-        return apps;
+        return new ProjectTemplateResultVo(project.getId(), skipped, apps);
     }
 
     /** 保留内置属性的兼容规则，忽略已经移除的内置类型。 */
@@ -279,6 +378,7 @@ public class ProjectTemplateServiceImpl implements ProjectTemplateService {
         }
         Map<String, Long> statusIds = new HashMap<>();
         statusIds.put("0", 0L);
+        app.setStatusList(new ArrayList<>());
         JSONArray statuses = config.getJSONArray("statusList");
         for (int i = 0; i < statuses.size(); i++) {
             AppStatusVo status = statuses.getObject(i, AppStatusVo.class);
@@ -286,6 +386,7 @@ public class ProjectTemplateServiceImpl implements ProjectTemplateService {
             status.setId(null);
             statusIds.put(statuses.getJSONObject(i).getString("uuid"), status.getId());
             appMapper.insertAppStatus(status);
+            app.getStatusList().add(status);
         }
         JSONArray relations = config.getJSONArray("statusRelList");
         for (int i = 0; i < relations.size(); i++) {

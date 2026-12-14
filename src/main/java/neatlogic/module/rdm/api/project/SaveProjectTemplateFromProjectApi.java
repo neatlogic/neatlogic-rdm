@@ -16,6 +16,7 @@ import com.alibaba.fastjson.JSONObject;
 import neatlogic.framework.auth.core.AuthAction;
 import neatlogic.framework.common.constvalue.ApiParamType;
 import neatlogic.framework.rdm.auth.label.PROJECT_TEMPLATE_MANAGE;
+import neatlogic.framework.rdm.dto.ProjectTemplateResultVo;
 import neatlogic.framework.rdm.dto.ProjectVo;
 import neatlogic.framework.rdm.exception.ProjectNotFoundException;
 import neatlogic.framework.restful.annotation.Description;
@@ -53,7 +54,8 @@ public class SaveProjectTemplateFromProjectApi extends PrivateApiComponentBase {
         return null;
     }
 
-    @Input({@Param(name = "projectId", desc = "term.rdm.projectid", isRequired = true, type = ApiParamType.LONG),
+    @Input({@Param(name = "includeEventResult", type = ApiParamType.INTEGER, rule = "0,1", desc = "是否返回事件复制结果"),
+            @Param(name = "projectId", desc = "term.rdm.projectid", isRequired = true, type = ApiParamType.LONG),
             @Param(name = "templateName", desc = "common.templatename", isRequired = true, type = ApiParamType.STRING)})
     @Description(desc = "nmrap.saveprojecttemplatefromprojectapi.getname")
     @Override
@@ -63,7 +65,10 @@ public class SaveProjectTemplateFromProjectApi extends PrivateApiComponentBase {
         if (projectVo == null) {
             throw new ProjectNotFoundException(projectId);
         }
-        projectTemplateService.saveFromProject(projectVo, paramObj.getString("templateName"));
+        ProjectTemplateResultVo result = projectTemplateService.saveFromProject(projectVo, paramObj.getString("templateName"));
+        if (Integer.valueOf(1).equals(paramObj.getInteger("includeEventResult"))) {
+            return result;
+        }
         return null;
     }
 

@@ -21,7 +21,7 @@
 
     <select id="getAppStatusRelByProjectId" parameterType="java.lang.Long"
             resultType="neatlogic.framework.rdm.dto.AppStatusRelVo">
-        select rasr.from_status_id as fromStatusId,
+        select rasr.id, rasr.from_status_id as fromStatusId,
                rasr.to_status_id   as toStatusId,
                rasr.app_id         as appId,
                rasr.config         as configStr,

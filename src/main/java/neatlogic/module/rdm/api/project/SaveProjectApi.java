@@ -22,10 +22,7 @@ import neatlogic.framework.common.constvalue.GroupSearch;
 import neatlogic.framework.rdm.app.RdmAppCapability;
 import neatlogic.framework.rdm.app.RdmAppCapabilityRegistry;
 import neatlogic.framework.rdm.auth.label.RDM_BASE;
-import neatlogic.framework.rdm.dto.AppVo;
-import neatlogic.framework.rdm.dto.ProjectUserTypeVo;
-import neatlogic.framework.rdm.dto.ProjectUserVo;
-import neatlogic.framework.rdm.dto.ProjectVo;
+import neatlogic.framework.rdm.dto.*;
 import neatlogic.framework.rdm.enums.ProjectUserType;
 import neatlogic.framework.rdm.exception.CreateObjectSchemaException;
 import neatlogic.framework.rdm.exception.ProjectNameIsExistsException;
@@ -131,7 +128,8 @@ public class SaveProjectApi extends PrivateApiComponentBase {
         return java.util.Collections.singletonList(new ApiExampleVo("common.example", "nf.api.example.replacevalues", resultObj));
     }
 
-    @Input({@Param(name = "id", type = ApiParamType.LONG, desc = "nmrap.saveprojectapi.input.param.desc.id"),
+    @Input({@Param(name = "includeEventResult", type = ApiParamType.INTEGER, rule = "0,1", desc = "是否返回事件复制结果"),
+            @Param(name = "id", type = ApiParamType.LONG, desc = "nmrap.saveprojectapi.input.param.desc.id"),
             @Param(name = "name", type = ApiParamType.STRING, xss = true, isRequired = true, maxLength = 50, desc = "term.rdm.projectname"),
             @Param(name = "templateId", type = ApiParamType.LONG, isRequired = true, desc = "term.rdm.projecttype"),
             @Param(name = "description", type = ApiParamType.STRING, desc = "common.description", maxLength = 5000),
@@ -144,6 +142,7 @@ public class SaveProjectApi extends PrivateApiComponentBase {
     public Object myDoService(JSONObject paramObj) {
         Long id = paramObj.getLong("id");
         ProjectVo oldProjectVo = null;
+        ProjectTemplateResultVo result = null;
         if (id != null) {
             oldProjectVo = projectMapper.getProjectById(id);
         }
@@ -154,7 +153,8 @@ public class SaveProjectApi extends PrivateApiComponentBase {
         }
         if (id == null) {
             // 所有应用的流转和属性校验完成后，再执行独立事务中的建表操作。
-            List<AppVo> appList = projectTemplateService.createProject(projectVo);
+            result = projectTemplateService.createProject(projectVo);
+            List<AppVo> appList = result.getApps();
             for (AppVo appVo : appList) {
                 if (RdmAppCapabilityRegistry.has(appVo.getType(), RdmAppCapability.OBJECT_SCHEMA)) {
                     EscapeTransactionJob.State s = projectService.buildObjectSchema(appVo);
@@ -207,6 +207,13 @@ public class SaveProjectApi extends PrivateApiComponentBase {
             if (!buildUserSnapshot(oldProjectVo).equals(buildUserSnapshot(currentProjectVo))) {
                 rdmNotifyService.notify(notifyContextVo, RdmProjectNotifyTriggerType.MEMBER_CHANGED);
             }
+        }
+        // 兼容旧客户端默认只读取项目主键的约定。
+        if (Integer.valueOf(1).equals(paramObj.getInteger("includeEventResult"))) {
+            if (result == null) {
+                return new ProjectTemplateResultVo(projectVo.getId(), false, null);
+            }
+            return result;
         }
         return projectVo.getId();
     }

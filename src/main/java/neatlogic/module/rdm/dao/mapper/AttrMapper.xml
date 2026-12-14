@@ -159,6 +159,13 @@
         where id = #{id} and app_id = #{appId} and is_private = 0
     </update>
 
+    <update id="updateSyncBuiltin">
+        update rdm_app_attr
+        set label = #{label}, is_active = #{isActive}, is_required = #{isRequired}, sort = #{sort},
+            description = #{description}, config = #{configStr}, stat_key = #{statKey}
+        where id = #{id} and app_id = #{appId} and is_private = 1
+    </update>
+
     <update id="updateAppAttrSort" parameterType="neatlogic.framework.rdm.dto.AppAttrVo">
         update rdm_app_attr
         set sort = #{sort}

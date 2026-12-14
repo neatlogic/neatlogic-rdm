@@ -13,10 +13,12 @@
 package neatlogic.module.rdm.api.appattr;
 
 import com.alibaba.fastjson.JSONObject;
+import neatlogic.framework.asynchronization.threadlocal.TenantContext;
 import neatlogic.framework.auth.core.AuthAction;
 import neatlogic.framework.common.constvalue.ApiParamType;
 import neatlogic.framework.rdm.auth.label.RDM_BASE;
 import neatlogic.framework.rdm.dto.AppAttrVo;
+import neatlogic.framework.rdm.enums.AttrType;
 import neatlogic.framework.rdm.exception.AppAttrDeleteException;
 import neatlogic.framework.rdm.exception.AppAttrNotFoundException;
 import neatlogic.framework.rdm.exception.DeleteAttrSchemaException;
@@ -26,6 +28,8 @@ import neatlogic.framework.restful.annotation.OperationType;
 import neatlogic.framework.restful.annotation.Param;
 import neatlogic.framework.restful.constvalue.OperationTypeEnum;
 import neatlogic.framework.restful.core.privateapi.PrivateApiComponentBase;
+import neatlogic.framework.store.mysql.DatabaseVendor;
+import neatlogic.framework.store.mysql.DatasourceManager;
 import neatlogic.framework.transaction.core.EscapeTransactionJob;
 import neatlogic.module.rdm.dao.mapper.AttrMapper;
 import neatlogic.module.rdm.dao.mapper.ProjectSchemaMapper;
@@ -69,7 +73,13 @@ public class DeleteAttrApi extends PrivateApiComponentBase {
             throw new AppAttrDeleteException(objectAttrVo);
         }
         attrMapper.deleteAppAttrById(id);
-        EscapeTransactionJob.State s = new EscapeTransactionJob(() -> projectSchemaMapper.deleteAppTableAttr(objectAttrVo.getTableName(), objectAttrVo)).execute();
+        EscapeTransactionJob.State s = new EscapeTransactionJob(() -> {
+            // MySQL 下拉属性的函数索引会阻止直接删列，历史表可能没有该索引。
+            boolean dropIndex = DatabaseVendor.MYSQL.getDatabaseId().equals(DatasourceManager.getDatabaseId())
+                    && AttrType.SELECT.getValue().equals(objectAttrVo.getType())
+                    && projectSchemaMapper.hasAppAttrIndex(TenantContext.get().getDataDbName(), objectAttrVo.getAppId(), id);
+            projectSchemaMapper.deleteAppTableAttr(objectAttrVo.getTableName(), objectAttrVo, dropIndex);
+        }).execute();
         if (!s.isSucceed()) {
             throw new DeleteAttrSchemaException(objectAttrVo.getName());
         }

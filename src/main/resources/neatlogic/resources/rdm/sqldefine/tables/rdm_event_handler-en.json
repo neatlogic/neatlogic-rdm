@@ -58,6 +58,16 @@
       "name": "is_active",
       "type": "tinyint",
       "description": "ENABLE/DISABLE"
+    },
+    {
+      "name": "template_uuid",
+      "type": "varchar(32)",
+      "description": "Source template plugin UUID"
+    },
+    {
+      "name": "pending_reason",
+      "type": "text",
+      "description": "Reason the entire rule is blocked until completed"
     }
   ],
   "indexes": [

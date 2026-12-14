@@ -8,7 +8,7 @@
         <result property="name" column="name"/>
         <result property="isActive" column="isActive"/>
         <result property="configStr" column="templateConfigStr"/>
-        <collection property="appTypeList" ofType="neatlogic.framework.rdm.dto.ProjectTemplateAppTypeVo">
+        <collection property="storedApps" ofType="neatlogic.framework.rdm.dto.ProjectTemplateAppTypeVo">
             <id property="appType" column="appType"/>
             <result property="sort" column="sort"/>
             <result property="configStr" column="configStr"/>
@@ -36,6 +36,10 @@
     <select id="getProjectTemplateForUpdate" resultMap="projectTemplateResultMap" useCache="false" flushCache="true">
         <include refid="templateDetail"/>
         FOR UPDATE
+    </select>
+
+    <select id="hasProjectEvents" resultType="boolean">
+        SELECT EXISTS (SELECT 1 FROM rdm_event_handler WHERE project_id = #{value})
     </select>
 
     <select id="hasProjectByTemplateId" resultType="boolean">

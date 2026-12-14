@@ -41,6 +41,9 @@ public interface AttrMapper {
 
     void updateAppAttr(AppAttrVo appAttrVo);
 
+    /** 同步系统属性设置，保留原有类型和标识。 */
+    void updateSyncBuiltin(AppAttrVo attr);
+
     void updateAppAttrIsActive(AppAttrVo appAttrVo);
 
     void updateAppAttrIsRequired(AppAttrVo appAttrVo);

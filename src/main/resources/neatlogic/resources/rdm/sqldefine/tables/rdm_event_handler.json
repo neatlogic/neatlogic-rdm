@@ -58,6 +58,16 @@
       "name": "is_active",
       "type": "tinyint",
       "description": "是否启用"
+    },
+    {
+      "name": "template_uuid",
+      "type": "varchar(32)",
+      "description": "来源模板插件节点标识"
+    },
+    {
+      "name": "pending_reason",
+      "type": "text",
+      "description": "待补齐原因，有值时禁止执行整条规则"
     }
   ],
   "indexes": [

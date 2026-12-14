@@ -18,6 +18,9 @@ import org.apache.ibatis.annotations.Param;
 public interface ProjectSchemaMapper {
     int checkTableIsExists(@Param("schemaName") String schemaName, @Param("tableName") String tableName);
 
+    /** 将重试时已建的列与拟写入的属性类型核对。 */
+    String getSyncColumnType(@Param("schemaName") String schemaName, @Param("appId") Long appId, @Param("attrId") Long attrId);
+
     int checkTableHasData(String tableName);
 
     int checkSchemaIsExists(String databaseName);
@@ -28,5 +31,10 @@ public interface ProjectSchemaMapper {
 
     void deleteAppTable(@Param("tableName") String tableName);
 
-    void deleteAppTableAttr(@Param("tableName") String tableName, @Param("appAttrVo") AppAttrVo appAttrVo);
+    /** 检查当前租户的应用表是否存在该属性对应的函数索引。 */
+    boolean hasAppAttrIndex(@Param("schemaName") String schemaName, @Param("appId") Long appId, @Param("attrId") Long attrId);
+
+    /** 删除属性列，有函数索引时在同一条语句中一并删除。 */
+    void deleteAppTableAttr(@Param("tableName") String tableName, @Param("appAttrVo") AppAttrVo appAttrVo,
+                            @Param("dropIndex") boolean dropIndex);
 }

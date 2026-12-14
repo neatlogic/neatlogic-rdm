@@ -23,6 +23,9 @@ public interface ProjectTemplateMapper {
     /** 与保存、删除共用模板行锁，读取最新配置。 */
     ProjectTemplateVo getProjectTemplateForUpdate(Long templateId);
 
+    /** 未授权时只检查是否需要提示，不读取规则内容。 */
+    boolean hasProjectEvents(Long projectId);
+
     /** 包括已关闭项目，避免删除仍有来源引用的模板。 */
     boolean hasProjectByTemplateId(Long templateId);
 
