@@ -20,7 +20,6 @@ import neatlogic.framework.rdm.dto.AppVo;
 import neatlogic.framework.rdm.dto.ProjectVo;
 import neatlogic.framework.rdm.exception.CreateObjectSchemaException;
 import neatlogic.framework.rdm.exception.ProjectNotAuthDeleteException;
-import neatlogic.framework.rdm.exception.ProjectNotFoundException;
 import neatlogic.framework.rdm.notify.constvalue.RdmProjectNotifyTriggerType;
 import neatlogic.framework.rdm.notify.dto.RdmNotifyContextVo;
 import neatlogic.framework.notify.dto.InvokeNotifyPolicyConfigVo;
@@ -31,6 +30,7 @@ import neatlogic.framework.restful.annotation.Param;
 import neatlogic.framework.restful.constvalue.OperationTypeEnum;
 import neatlogic.framework.restful.core.privateapi.PrivateApiComponentBase;
 import neatlogic.framework.transaction.core.EscapeTransactionJob;
+import neatlogic.module.rdm.auth.ProjectAuthManager;
 import neatlogic.module.rdm.dao.mapper.AppMapper;
 import neatlogic.module.rdm.dao.mapper.IssueMapper;
 import neatlogic.module.rdm.dao.mapper.ProjectMapper;
@@ -44,6 +44,7 @@ import org.springframework.transaction.annotation.Transactional;
 import javax.annotation.Resource;
 import java.util.List;
 
+/** 删除项目及其关联应用和数据。 */
 @Service
 @AuthAction(action = RDM_BASE.class)
 @OperationType(type = OperationTypeEnum.DELETE)
@@ -76,16 +77,14 @@ public class DeleteProjectApi extends PrivateApiComponentBase {
         return null;
     }
 
+    /** 仅允许项目所有人或项目管理员执行删除。 */
     @Input({@Param(name = "id", desc = "term.rdm.projectid", isRequired = true, type = ApiParamType.LONG)})
     @Description(desc = "nmrap.deleteprojectapi.getname")
     @Override
     public Object myDoService(JSONObject paramObj) {
         Long projectId = paramObj.getLong("id");
         ProjectVo projectVo = projectMapper.getProjectById(projectId);
-        if (projectVo == null) {
-            throw new ProjectNotFoundException(projectId);
-        }
-        if (!projectVo.getIsOwner()) {
+        if (!ProjectAuthManager.canDeleteProject(projectVo, projectId)) {
             throw new ProjectNotAuthDeleteException(projectVo.getName());
         }
         RdmNotifyContextVo notifyContextVo = new RdmNotifyContextVo();

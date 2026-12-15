@@ -27,7 +27,6 @@ import neatlogic.framework.rdm.enums.core.IAppType;
 import neatlogic.framework.rdm.exception.AppTypeNotFoundException;
 import neatlogic.framework.rdm.exception.CreateObjectSchemaException;
 import neatlogic.framework.rdm.exception.ProjectNotAuthException;
-import neatlogic.framework.rdm.exception.ProjectNotFoundException;
 import neatlogic.framework.restful.annotation.Description;
 import neatlogic.framework.restful.annotation.Input;
 import neatlogic.framework.restful.annotation.OperationType;
@@ -35,6 +34,7 @@ import neatlogic.framework.restful.annotation.Param;
 import neatlogic.framework.restful.constvalue.OperationTypeEnum;
 import neatlogic.framework.restful.core.privateapi.PrivateApiComponentBase;
 import neatlogic.framework.transaction.core.EscapeTransactionJob;
+import neatlogic.module.rdm.auth.ProjectAuthManager;
 import neatlogic.module.rdm.dao.mapper.AppMapper;
 import neatlogic.module.rdm.dao.mapper.AttrMapper;
 import neatlogic.module.rdm.dao.mapper.ProjectMapper;
@@ -47,6 +47,7 @@ import javax.annotation.Resource;
 import java.util.Arrays;
 import java.util.List;
 
+/** 激活指定项目的应用。 */
 @Service
 @AuthAction(action = RDM_BASE.class)
 @OperationType(type = OperationTypeEnum.UPDATE)
@@ -74,6 +75,7 @@ public class ActiveAppApi extends PrivateApiComponentBase {
         return null;
     }
 
+    /** 校验项目配置权限后，按应用可用性创建或重新启用应用。 */
     @Input({@Param(name = "projectId", type = ApiParamType.LONG, isRequired = true, desc = "term.rdm.projectid"),
             @Param(name = "appType", type = ApiParamType.STRING, isRequired = true, desc = "term.rdm.apptype")})
     @Description(desc = "nmraa.activeappapi.getname")
@@ -82,10 +84,7 @@ public class ActiveAppApi extends PrivateApiComponentBase {
         Long projectId = paramObj.getLong("projectId");
         String appType = paramObj.getString("appType");
         ProjectVo projectVo = projectMapper.getProjectById(projectId);
-        if (projectVo == null) {
-            throw new ProjectNotFoundException(projectId);
-        }
-        if (!projectVo.getIsLeader() && !projectVo.getIsOwner()) {
+        if (!ProjectAuthManager.canManageSettings(projectVo, projectId)) {
             throw new ProjectNotAuthException(projectVo.getName());
         }
         // 新增和重新启用均检查当前可用性，避免授权到期后借助历史应用重新开启入口。

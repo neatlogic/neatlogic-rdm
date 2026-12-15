@@ -14,6 +14,7 @@ import neatlogic.framework.rdm.exception.AppTypeIsEmptyException;
 import neatlogic.framework.rdm.exception.ProjectNotAuthException;
 import neatlogic.framework.rdm.exception.ProjectTemplateNotFoundException;
 import neatlogic.framework.rdm.exception.event.RdmEventCapabilityUnavailableException;
+import neatlogic.module.rdm.auth.ProjectAuthManager;
 import neatlogic.module.rdm.dao.mapper.AppMapper;
 import neatlogic.module.rdm.dao.mapper.AttrMapper;
 import neatlogic.module.rdm.dao.mapper.ProjectMapper;
@@ -213,12 +214,13 @@ public class ProjectTemplateServiceImpl implements ProjectTemplateService {
         }
     }
 
+    /** 接口仍要求模板管理权限，复制已有事件规则时还须具有源项目配置权限。 */
     @Override
     @Transactional
     public ProjectTemplateResultVo saveFromProject(ProjectVo project, String name) {
         RdmTemplateEventService events = RdmEventRuntimeCapabilityFactory.templateService();
         boolean hasRules = projectTemplateMapper.hasProjectEvents(project.getId());
-        if (events != null && hasRules && !project.getIsOwner() && !project.getIsLeader()) {
+        if (events != null && hasRules && !ProjectAuthManager.canManageSettings(project)) {
             throw new ProjectNotAuthException(project.getName());
         }
         List<AppAttrVo> attrs = projectMapper.getAppAttrByProjectId(project.getId());

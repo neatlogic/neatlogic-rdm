@@ -46,6 +46,7 @@ import org.springframework.transaction.annotation.Transactional;
 import javax.annotation.Resource;
 import java.util.*;
 
+/** 创建项目或保存已有项目的基本信息与成员。 */
 @Service
 @AuthAction(action = RDM_BASE.class)
 @OperationType(type = OperationTypeEnum.UPDATE)
@@ -128,6 +129,7 @@ public class SaveProjectApi extends PrivateApiComponentBase {
         return java.util.Collections.singletonList(new ApiExampleVo("common.example", "nf.api.example.replacevalues", resultObj));
     }
 
+    /** 编辑时按已保存的项目角色或项目管理权限授权。 */
     @Input({@Param(name = "includeEventResult", type = ApiParamType.INTEGER, rule = "0,1", desc = "是否返回事件复制结果"),
             @Param(name = "id", type = ApiParamType.LONG, desc = "nmrap.saveprojectapi.input.param.desc.id"),
             @Param(name = "name", type = ApiParamType.STRING, xss = true, isRequired = true, maxLength = 50, desc = "term.rdm.projectname"),
@@ -170,7 +172,8 @@ public class SaveProjectApi extends PrivateApiComponentBase {
             projectUserVo.setProjectId(projectVo.getId());
             projectMapper.insertProjectUser(projectUserVo);
         } else {
-            if (!ProjectAuthManager.checkProjectAuth(id, ProjectUserType.LEADER, ProjectUserType.OWNER)) {
+            // 以保存前的项目成员关系授权，提交的成员列表不参与本次判断。
+            if (!ProjectAuthManager.canManageSettings(oldProjectVo, id)) {
                 throw new ProjectNotAuthException(projectVo.getName());
             }
             projectMapper.updateProject(projectVo);

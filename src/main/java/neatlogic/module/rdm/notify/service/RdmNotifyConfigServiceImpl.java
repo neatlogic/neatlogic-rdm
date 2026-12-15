@@ -3,7 +3,6 @@ package neatlogic.module.rdm.notify.service;
 
 import com.alibaba.fastjson.JSONObject;
 import neatlogic.framework.asynchronization.threadlocal.UserContext;
-import neatlogic.framework.auth.core.AuthActionChecker;
 import neatlogic.framework.crossover.CrossoverServiceFactory;
 import neatlogic.framework.dependency.core.DependencyManager;
 import neatlogic.framework.notify.crossover.INotifyServiceCrossoverService;
@@ -13,7 +12,6 @@ import neatlogic.framework.notify.dto.NotifyPolicyVo;
 import neatlogic.framework.notify.dto.NotifyTriggerVo;
 import neatlogic.framework.notify.dto.ParamMappingVo;
 import neatlogic.framework.notify.exception.NotifyPolicyNotFoundException;
-import neatlogic.framework.rdm.auth.label.PROJECT_MANAGE;
 import neatlogic.framework.rdm.dto.AppAttrVo;
 import neatlogic.framework.rdm.dto.AppVo;
 import neatlogic.framework.rdm.dto.ProjectVo;
@@ -258,11 +256,9 @@ public class RdmNotifyConfigServiceImpl implements RdmNotifyConfigService {
         return handler;
     }
 
+    /** 项目与应用通知配置的读写均按所属项目的配置权限校验。 */
     private void checkAuth(ProjectVo projectVo) {
-        if (AuthActionChecker.check(PROJECT_MANAGE.class)) {
-            return;
-        }
-        if (!ProjectAuthManager.checkProjectAuth(projectVo.getId(), neatlogic.framework.rdm.enums.ProjectUserType.OWNER, neatlogic.framework.rdm.enums.ProjectUserType.LEADER)) {
+        if (!ProjectAuthManager.canManageSettings(projectVo)) {
             throw new ProjectNotAuthException(projectVo.getName());
         }
     }

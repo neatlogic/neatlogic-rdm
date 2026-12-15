@@ -18,7 +18,6 @@ import neatlogic.framework.common.constvalue.ApiParamType;
 import neatlogic.framework.rdm.auth.label.RDM_BASE;
 import neatlogic.framework.rdm.dto.ProjectVo;
 import neatlogic.framework.rdm.exception.ProjectNotAuthCloseException;
-import neatlogic.framework.rdm.exception.ProjectNotFoundException;
 import neatlogic.framework.rdm.notify.constvalue.RdmProjectNotifyTriggerType;
 import neatlogic.framework.rdm.notify.dto.RdmNotifyContextVo;
 import neatlogic.framework.restful.annotation.Description;
@@ -27,6 +26,7 @@ import neatlogic.framework.restful.annotation.OperationType;
 import neatlogic.framework.restful.annotation.Param;
 import neatlogic.framework.restful.constvalue.OperationTypeEnum;
 import neatlogic.framework.restful.core.privateapi.PrivateApiComponentBase;
+import neatlogic.module.rdm.auth.ProjectAuthManager;
 import neatlogic.module.rdm.dao.mapper.ProjectMapper;
 import neatlogic.module.rdm.notify.service.RdmNotifyService;
 import org.springframework.stereotype.Service;
@@ -34,6 +34,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import javax.annotation.Resource;
 
+/** 关闭项目并发送项目关闭通知。 */
 @Service
 @AuthAction(action = RDM_BASE.class)
 @OperationType(type = OperationTypeEnum.UPDATE)
@@ -57,16 +58,14 @@ public class CloseProjectApi extends PrivateApiComponentBase {
         return null;
     }
 
+    /** 允许项目所有人、负责人和项目管理员关闭项目。 */
     @Input({@Param(name = "id", desc = "term.rdm.projectid", isRequired = true, type = ApiParamType.LONG)})
     @Description(desc = "nmrap.closeprojectapi.getname")
     @Override
     public Object myDoService(JSONObject paramObj) {
         Long projectId = paramObj.getLong("id");
         ProjectVo projectVo = projectMapper.getProjectById(projectId);
-        if (projectVo == null) {
-            throw new ProjectNotFoundException(projectId);
-        }
-        if (!projectVo.getIsOwner() && !projectVo.getIsLeader()) {
+        if (!ProjectAuthManager.canManageSettings(projectVo, projectId)) {
             throw new ProjectNotAuthCloseException(projectVo.getName());
         }
         projectVo.setIsClose(1);
